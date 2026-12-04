@@ -30,7 +30,7 @@ disable-model-invocation: true
 - 直さなかった指摘は、理由を添えて報告する。
 - PR の外に及ぶ判断(ADR の扱い、方針の変更、別の PR に分けるもの)は一任に含まれないので、推奨付きで聞く。
 - 後続の指示は、修正と検証が済んでから書かれた順に実行する。
-- `/pr-body-review` と「PR本文更新」は、`pr-body-review-unattended` を Skill ツールで呼んで本文の案と食い違いの一覧を作る。書き戻しはしない。報告の最後で `/pr-body-review` の実行を促す。
+- `/pr-body-review` と「PR本文更新」は、`pr-body-review-unattended` を Skill ツールで呼んで本文の案と食い違いの一覧を作る。書き戻しはしない。食い違いがあれば、報告の最後にその一覧を載せて `/pr-body-review` の実行を促す。食い違いが無ければ「食い違いなし」と報告し、`/pr-body-review` は促さない(対話版は照らし合わせをやり直すので、食い違いが無いのに促すと同じ照合を二度させる)。
 
 ## セッションの切り方
 
@@ -41,17 +41,17 @@ disable-model-invocation: true
 
 pstack を先に考え、足りない場面で mattpocock-skills と egm を使う。
 
-pstack の skill はどれもユーザーだけが起動できる。この skill から使うときは、`jq -r '.plugins["pstack@cursor-plugins"][0].installPath' ~/.claude/plugins/installed_plugins.json` が返すディレクトリの `docs/harness/claude-code.md` を一度読み、`skills/<name>/SKILL.md` を Read して従う。表で「ユーザー起動」と書いたものは、`/<name>` を打つようユーザーに促して待つ。
+表の pstack の skill はどれもユーザーだけが起動でき、Skill ツールでは呼べない。この skill から使うときは、`jq -r '.plugins["pstack@cursor-plugins"][0].installPath' ~/.claude/plugins/installed_plugins.json` が返すディレクトリの `docs/harness/claude-code.md` を一度読み、`skills/<name>/SKILL.md` を Read して従う。表で「ユーザー起動」と書いたものは、表に書いた名前のとおり(`/pstack:poteto-mode`、`/mattpocock-skills:implement` のようにプラグイン名を付けて)打つようユーザーに促して待つ。
 
 | 場面 | pstack | 必要に応じて |
 |---|---|---|
 | 仕組みや経緯を調べる | `how`、`why` | `mattpocock-skills:research`(一次資料を読んでファイルに残す) |
-| 型やモジュールの形を決める | `architect` | `mattpocock-skills:grilling`、`grill-with-docs`(ユーザー起動) |
+| 型やモジュールの形を決める | `architect` | `mattpocock-skills:grilling`、`mattpocock-skills:grill-with-docs`(ユーザー起動) |
 | 設計や変更を叩く | `interrogate` | |
-| 複数セッションにまたがる作業 | `figure-it-out` | `wayfinder`(ユーザー起動) |
-| 設計書を書く | | `egm-brainstorm`、`egm-draft`、`egm-review-loop`(どれもユーザー起動) |
-| 合意した設計を実装する | `poteto-mode`(作業スタイルごと切り替わるのでユーザー起動) | `implement`(ユーザー起動。issue を渡す) |
+| 複数セッションにまたがる作業 | `figure-it-out` | `mattpocock-skills:wayfinder`(ユーザー起動) |
+| 設計書を書く | | `egm:egm-brainstorm`、`egm:egm-draft`、`egm:egm-review-loop`(どれもユーザー起動) |
+| 合意した設計を実装する | `pstack:poteto-mode`(作業スタイルごと切り替わるのでユーザー起動。issue を渡す場面でも、推奨はこちら) | `mattpocock-skills:implement`(ユーザー起動。issue を渡す) |
 | 変更が他を壊さないか確かめる | `blast-radius` | |
 | PR をレビューする | `interrogate` | `mattpocock-skills:code-review`(別のセッションで PR の URL を渡す) |
 | 前の作業の続きから入る | `recall` | |
-| 引き継ぎの文書を書く | | `handoff`(ユーザー起動) |
+| 引き継ぎの文書を書く | | `mattpocock-skills:handoff`(ユーザー起動) |
