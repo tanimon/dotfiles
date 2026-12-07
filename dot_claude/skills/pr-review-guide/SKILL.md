@@ -77,5 +77,5 @@ description: PR を 1 つ受け取り、レビュアーに渡すレビューガ�
 
 1. `guide.json` を bundle に書く。`title` を省くと PR の題を使う。
 2. 対象リポジトリの作業ツリーで `node <この skill のディレクトリ>/assets/build.mjs <bundle>` を実行する。検査に落ちたら `guide.json` を直して流し直す。
-3. `meta.json` の `visibility` が `PUBLIC` のときだけ、できた HTML を Artifact として公開し(icon は `review`)、URL を渡す。それ以外のときは公開しない。`ls` で HTML があることを確かめてから絶対パスを示し、`! open <path>` を打ってもらう(サンドボックスの中の `open` は塞がれている)。
+3. `meta.json` の `visibility` が `PUBLIC` のときだけ、できた HTML を Artifact として公開し(icon は `review`)、URL を渡す。ファイルから公開するツールは `~/.cache` のファイルを添付できないので、セッションが読める場所(scratchpad など)に `index.html` として写してから渡す。それ以外のときは公開しない。`ls` で HTML があることを確かめてから絶対パスを示し、`! open <path>` を打ってもらう(サンドボックスの中の `open` は塞がれている)。
 4. 返信には、指摘ごとの 1 行、設計の核、調べなかった範囲の要点を書く。
