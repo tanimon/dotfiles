@@ -104,7 +104,8 @@ if [[ -z "$out" ]]; then
 fi
 mkdir -p "$out"
 
-# 既定の core.quotePath は日本語などのパスを "\346..." の形で出し、guide.json に書くパスと一致しなくなる
+# 既定の core.quotePath は日本語などのパスを "\346..." の形で出し、guide.json に書くパスや、cochange の照合に使う
+# 兄弟の名前と一致しなくなる。パスを出す git コマンドにはどれも core.quotePath=false を付ける
 git -c core.quotePath=false diff --no-ext-diff --no-color -U3 "$base" "$head" >"$out/diff.patch"
 git -c core.quotePath=false diff --no-ext-diff --numstat "$base" "$head" >"$out/files.tsv"
 git log --no-color --format='%h %s' "$base..$head" >"$out/commits.txt"
@@ -112,9 +113,15 @@ git log --no-color --format='%h %s' "$base..$head" >"$out/commits.txt"
 since=$(($(git log -1 --format=%ct "$base") - 180 * 86400))
 : >"$out/hotspots.tsv"
 while IFS=$'\t' read -r _ _ file; do
-    # 改名は "old => new" の形で来るので、新しいほうの名前で数える
-    case $file in *' => '*) file=$(sed -E 's#\{([^}]*) => ([^}]*)\}#\2#; s#.* => ##' <<<"$file") ;; esac
-    subjects=$(git log --no-color --format=%s --since="@$since" "$base" -- "$file")
+    # 改名は "d/{a => b}/f" か "a => b" の形で来る。履歴は base にある旧パスで数え、行には guide.json の files と
+    # 同じ新しいパスを書く。"d/{a => }/f" は "d//f" になるので "/" を 1 つに詰める
+    old=$file
+    case $file in *' => '*)
+        old=$(sed -E 's#\{([^}]*) => ([^}]*)\}#\1#; s# => .*##; s#//+#/#g' <<<"$file")
+        file=$(sed -E 's#\{([^}]*) => ([^}]*)\}#\2#; s#.* => ##; s#//+#/#g' <<<"$file")
+        ;;
+    esac
+    subjects=$(git log --no-color --format=%s --since="@$since" "$base" -- "$old")
     commits=0 fixes=0
     if [[ -n "$subjects" ]]; then
         commits=$(wc -l <<<"$subjects" | tr -d ' ')
@@ -128,12 +135,12 @@ while IFS= read -r added; do
     case $added in *.md) continue ;; esac
     dir=$(dirname "$added")
     [[ "$dir" != . ]] || dir=''
-    siblings=$(git ls-tree --name-only "$base" -- "${dir:+$dir/}") || continue
+    siblings=$(git -c core.quotePath=false ls-tree --name-only "$base" -- "${dir:+$dir/}") || continue
     [[ -n "$siblings" ]] || continue
     # 全兄弟を 1 回の grep で探し、「パス:一致した兄弟」の組の重複を除いてパスごとに数える。兄弟ごとに grep すると、
     # 360 ファイルのディレクトリで足したファイル 1 件あたり約 28 秒かかる(1 回にまとめると約 5 秒)
-    hits=$(git grep -o -F -f <(printf '%s\n' "$siblings") "$head" -- 2>/dev/null || true)
-    naming_added=$(git grep -l -F -e "$added" "$head" -- 2>/dev/null || true)
+    hits=$(git -c core.quotePath=false grep -o -F -f <(printf '%s\n' "$siblings") "$head" -- 2>/dev/null || true)
+    naming_added=$(git -c core.quotePath=false grep -l -F -e "$added" "$head" -- 2>/dev/null || true)
     awk -v prefix="$head:" 'index($0, prefix) == 1 {
             line = substr($0, length(prefix) + 1); n = split(line, f, ":"); m = f[n]
             if (n >= 2) print substr(line, 1, length(line) - length(m) - 1) "\t" m

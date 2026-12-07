@@ -258,3 +258,66 @@ test("調べなかった範囲が無いか、指摘も省いた点も理由な�
   g.omittedNone = "候補が無かった";
   assert.equal(build(repo, g).code, 0);
 });
+
+// base の 1 コミットの後に、head で files の内容を書く。消すファイルは null を渡す。改名は先に git mv する
+function makeRepoWith(baseFiles, change) {
+  const dir = mkdtempSync(path.join(tmpdir(), "prg-x-"));
+  const git = (...a) => {
+    const r = run(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
+      dir,
+    );
+    assert.equal(r.code, 0, r.err);
+    return r.out.trim();
+  };
+  git("init", "-q", "-b", "main");
+  const write = (files) => {
+    for (const [f, body] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      writeFileSync(path.join(dir, f), body);
+    }
+  };
+  for (const [i, files] of baseFiles.entries()) {
+    write(files.files);
+    git("add", ".");
+    git("commit", "-qm", files.subject ?? `c${i}`);
+  }
+  const base = git("rev-parse", "HEAD");
+  change(git, write);
+  git("add", "-A");
+  git("commit", "-qm", "feat: change");
+  const head = git("rev-parse", "HEAD");
+  const bundle = path.join(dir, "bundle");
+  const r = run("bash", [COLLECT, "--base", base, "--head", head, bundle], dir);
+  assert.equal(r.code, 0, r.err);
+  return { dir, bundle, base, head };
+}
+
+test("改名したファイルのホットスポットは、base の時点の旧パスの履歴で数え、新しいパスで出す", () => {
+  const repo = makeRepoWith(
+    [
+      { files: { "d/sub/f.sh": "1\n", "d/g.sh": "1\n" } },
+      { files: { "d/sub/f.sh": "2\n", "d/g.sh": "2\n" }, subject: "fix: f" },
+    ],
+    (git) => {
+      git("mv", "d/sub/f.sh", "d/f.sh");
+      git("mv", "d/g.sh", "d/h.sh");
+    },
+  );
+  assert.equal(
+    readFileSync(path.join(repo.bundle, "hotspots.tsv"), "utf8"),
+    "2\t1\td/f.sh\n2\t1\td/h.sh\n",
+  );
+});
+
+test("cochange は日本語の名前の兄弟とそれを名指しする一覧も数える", () => {
+  const repo = makeRepoWith(
+    [{ files: { "lib/甲.sh": "x\n", "lib/乙.sh": "y\n", "一覧.txt": "lib/甲.sh\nlib/乙.sh\n" } }],
+    (_git, write) => write({ "lib/丙.sh": "z\n" }),
+  );
+  assert.equal(
+    readFileSync(path.join(repo.bundle, "cochange.tsv"), "utf8"),
+    "lib/丙.sh\t2\t一覧.txt\n",
+  );
+});
