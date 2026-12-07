@@ -104,8 +104,9 @@ if [[ -z "$out" ]]; then
 fi
 mkdir -p "$out"
 
-git diff --no-ext-diff --no-color -U3 "$base" "$head" >"$out/diff.patch"
-git diff --no-ext-diff --numstat "$base" "$head" >"$out/files.tsv"
+# 既定の core.quotePath は日本語などのパスを "\346..." の形で出し、guide.json に書くパスと一致しなくなる
+git -c core.quotePath=false diff --no-ext-diff --no-color -U3 "$base" "$head" >"$out/diff.patch"
+git -c core.quotePath=false diff --no-ext-diff --numstat "$base" "$head" >"$out/files.tsv"
 git log --no-color --format='%h %s' "$base..$head" >"$out/commits.txt"
 
 since=$(($(git log -1 --format=%ct "$base") - 180 * 86400))
@@ -129,18 +130,21 @@ while IFS= read -r added; do
     [[ "$dir" != . ]] || dir=''
     siblings=$(git ls-tree --name-only "$base" -- "${dir:+$dir/}") || continue
     [[ -n "$siblings" ]] || continue
-    hits=''
-    while IFS= read -r sibling; do
-        hits+=$(git grep -l -F -e "$sibling" "$head" -- 2>/dev/null || true)$'\n'
-    done <<<"$siblings"
+    # 全兄弟を 1 回の grep で探し、「パス:一致した兄弟」の組の重複を除いてパスごとに数える。兄弟ごとに grep すると、
+    # 360 ファイルのディレクトリで足したファイル 1 件あたり約 28 秒かかる(1 回にまとめると約 5 秒)
+    hits=$(git grep -o -F -f <(printf '%s\n' "$siblings") "$head" -- 2>/dev/null || true)
     naming_added=$(git grep -l -F -e "$added" "$head" -- 2>/dev/null || true)
-    sed -e "s#^$head:##" -e '/^$/d' <<<"$hits" | LC_ALL=C sort | uniq -c | LC_ALL=C sort -k1,1nr -k2,2 |
+    awk -v prefix="$head:" 'index($0, prefix) == 1 {
+            line = substr($0, length(prefix) + 1); n = split(line, f, ":"); m = f[n]
+            if (n >= 2) print substr(line, 1, length(line) - length(m) - 1) "\t" m
+        }' <<<"$hits" |
+        LC_ALL=C sort -u | cut -f1 | uniq -c | LC_ALL=C sort -k1,1nr -k2,2 |
         while read -r count path; do
             [[ "$count" -ge 2 ]] || break
             grep -qxF "$head:$path" <<<"$naming_added" && continue
             printf '%s\t%s\t%s\n' "$added" "$count" "$path"
         done | head -n 5 >>"$out/cochange.tsv" || true
-done < <(git diff --no-ext-diff --name-only --diff-filter=A "$base" "$head")
+done < <(git -c core.quotePath=false diff --no-ext-diff --name-only --diff-filter=A "$base" "$head")
 
 jq -n --arg repo "$repo" --argjson number "$number" --arg url "$url" --arg title "$title" --arg body "$body" \
     --arg base "$base" --arg head "$head" --arg visibility "$visibility" --arg web "$web" \

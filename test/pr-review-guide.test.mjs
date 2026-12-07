@@ -182,6 +182,28 @@ test("対象リポジトリの外で build.mjs を流すと、その理由で止
   assert.match(r.err, /対象リポジトリの作業ツリーの中で実行する/);
 });
 
+test("日本語のファイル名の変更も、まとまりと hunk の検査を通る", () => {
+  const repo = makeRepo();
+  const git = (...a) =>
+    run(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
+      repo.dir,
+    );
+  const meta = JSON.parse(readFileSync(path.join(repo.bundle, "meta.json"), "utf8"));
+  writeFileSync(path.join(repo.dir, "メモ.txt"), "一行目\n");
+  assert.equal(git("add", "メモ.txt").code, 0);
+  assert.equal(git("commit", "-qm", "memo").code, 0);
+  const head = git("rev-parse", "HEAD").out.trim();
+  const r0 = run("bash", [COLLECT, "--base", meta.base, "--head", head, repo.bundle], repo.dir);
+  assert.equal(r0.code, 0, r0.err);
+  const g = validGuide();
+  g.units[0].files.push("メモ.txt");
+  g.findings[0].refs.push({ file: "メモ.txt", line: 1, excerpt: "一行目" });
+  const r = build(repo, g);
+  assert.equal(r.code, 0, r.err);
+});
+
 test("抜粋が実際の行と違えば落とす", () => {
   const repo = makeRepo();
   const g = validGuide();
