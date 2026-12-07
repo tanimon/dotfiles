@@ -85,21 +85,22 @@
 [includeIf "gitdir:~/.local/share/chezmoi/"]
   path = ~/.config/git/personal.inc
 
-{{ if eq .profile "work" -}}
-### 会社用設定
-{{/* ssh→https の insteadOf。Claude Code のネイティブサンドボックスは HTTP(S) プロキシ経由の egress だけを許可し github.com:22 への生 TCP を拒否するので、SSH 形式の remote を HTTPS に寄せる(実測: scp 形式のままだと `ssh: Could not resolve hostname github.com`、ssh:// 形式はサンドボックスが注入する SOCKS5 の nc が拒否されて `Broken pipe`)。scp 形式(git@github.com:)と ssh://git@github.com/ 形式の両方を書く。https→ssh の逆向きルールと共存させると、こちらが効かなくなる(GIT_TRACE=1 で実測。git 内部の仕組みは未特定。共存させないこと)。認証は下の credential.helper(GCM)。 */ -}}
+{{/* ssh→https の insteadOf。Claude Code のネイティブサンドボックスは HTTP(S) プロキシ経由の egress だけを許可し github.com:22 への生 TCP を拒否するので、SSH 形式の remote を HTTPS に寄せる(実測: scp 形式のままだと `ssh: Could not resolve hostname github.com`、ssh:// 形式はサンドボックスが注入する SOCKS5 の nc が拒否されて `Broken pipe`)。scp 形式(git@github.com:)と ssh://git@github.com/ 形式の両方を書く。https→ssh の逆向きルールと共存させると、こちらが効かなくなる(GIT_TRACE=1 で実測。git 内部の仕組みは未特定。共存させないこと)。認証は credential.helper の GCM。helper を空値で始めるのは、/opt/homebrew/etc/gitconfig の osxkeychain など先に積まれた helper を捨てるため。 */ -}}
 [url "https://github.com/"]
   insteadOf = git@github.com:
   insteadOf = ssh://git@github.com/
+[credential]
+  helper =
+  helper = /usr/local/share/gcm-core/git-credential-manager
+
+{{ if eq .profile "work" -}}
+### 会社用設定
 [gtr "copy"]
   include = **/.envrc
   include = tmp/scripts/**
   include = .claude/settings.local.json
 [gtr "editor"]
   default = code
-[credential]
-  helper =
-  helper = /usr/local/share/gcm-core/git-credential-manager
 [credential "https://dev.azure.com"]
   useHttpPath = true
 {{ end -}}
