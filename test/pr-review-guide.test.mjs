@@ -1,0 +1,206 @@
+// pr-review-guide skill の collect.sh(材料の bundle)と build.mjs(guide.json の検査とページの組み立て)を、
+// 一時的な git リポジトリで確かめる。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SKILL = fileURLToPath(new URL("../dot_claude/skills/pr-review-guide/", import.meta.url));
+const COLLECT = path.join(SKILL, "scripts/executable_collect.sh");
+const BUILD = path.join(SKILL, "assets/build.mjs");
+
+function run(cmd, args, cwd) {
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+
+// base: a.sh を 2 コミット(うち fix 1)で作る。head: a.sh の末尾(10 行目)に 1 行足し、b.txt を足す。
+// 1 行目は hunk の文脈(前後 3 行)の外になる。
+function makeRepo() {
+  const dir = mkdtempSync(path.join(tmpdir(), "prg-"));
+  const git = (...a) => {
+    const r = run(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
+      dir,
+    );
+    assert.equal(r.code, 0, r.err);
+    return r.out.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/owner/repo.git");
+  const lines = "one\n2\n3\n4\n5\n6\n7\n8\n";
+  writeFileSync(path.join(dir, "a.sh"), `${lines}two\n`);
+  git("add", ".");
+  git("commit", "-qm", "init");
+  writeFileSync(path.join(dir, "a.sh"), `${lines}two fixed\n`);
+  git("commit", "-qam", "fix: two");
+  const base = git("rev-parse", "HEAD");
+  writeFileSync(path.join(dir, "a.sh"), `${lines}two fixed\nthree <x>\n`);
+  writeFileSync(path.join(dir, "b.txt"), "list\n");
+  git("add", ".");
+  git("commit", "-qm", "feat: three");
+  const head = git("rev-parse", "HEAD");
+  const bundle = path.join(dir, "bundle");
+  const r = run("bash", [COLLECT, "--base", base, "--head", head, bundle], dir);
+  assert.equal(r.code, 0, r.err);
+  return { dir, bundle, base, head };
+}
+
+const validGuide = () => ({
+  title: "題 <script>",
+  summary: "a.sh に 1 行足す。",
+  units: [
+    {
+      id: "U1",
+      title: "行を足す",
+      purpose: "three を足す",
+      files: ["a.sh", "b.txt"],
+      risk: { level: "high", revert: "戻る", reach: "全員", hotspot: "2 コミット、fix 1" },
+      core: true,
+    },
+  ],
+  findings: [
+    {
+      id: "F1",
+      unit: "U1",
+      title: "three の後に改行が要る",
+      fact: "`three <x>` を足した",
+      inference: "読み手が壊れる",
+      scenario: "読む → 落ちる",
+      check: "読ませる",
+      refs: [
+        { file: "a.sh", line: 10, excerpt: "three <x>" },
+        { file: "a.sh", line: 1, excerpt: "one" },
+      ],
+    },
+  ],
+  omitted: [{ point: "名前", reason: "筋書きが無い" }],
+  notExamined: [{ area: "実行", why: "走らせていない" }],
+});
+
+function build(repo, guide) {
+  writeFileSync(path.join(repo.bundle, "guide.json"), JSON.stringify(guide));
+  return run("node", [BUILD, repo.bundle], repo.dir);
+}
+
+test("collect.sh は base の時点のホットスポットと base...head の差分を集める", () => {
+  const repo = makeRepo();
+  const meta = JSON.parse(readFileSync(path.join(repo.bundle, "meta.json"), "utf8"));
+  assert.equal(meta.repo, "owner/repo");
+  assert.equal(meta.base, repo.base);
+  assert.equal(meta.head, repo.head);
+  // a.sh は base の時点で 2 コミット(うち fix 1)。PR の中の "feat: three" は数えない。b.txt は base に無い
+  assert.equal(
+    readFileSync(path.join(repo.bundle, "hotspots.tsv"), "utf8"),
+    "2\t1\ta.sh\n0\t0\tb.txt\n",
+  );
+  assert.match(readFileSync(path.join(repo.bundle, "diff.patch"), "utf8"), /^\+three <x>$/m);
+});
+
+test("collect.sh は、同じディレクトリの既存ファイルを名指しする一覧のうち、足したファイルを載せていないものを挙げる", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "prg-co-"));
+  const git = (...a) => {
+    const r = run(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
+      dir,
+    );
+    assert.equal(r.code, 0, r.err);
+    return r.out.trim();
+  };
+  git("init", "-q", "-b", "main");
+  mkdirSync(path.join(dir, "lib"));
+  writeFileSync(path.join(dir, "lib/x.sh"), "x\n");
+  writeFileSync(path.join(dir, "lib/y.sh"), "y\n");
+  writeFileSync(path.join(dir, "list.txt"), "lib/x.sh\nlib/y.sh\n");
+  writeFileSync(path.join(dir, "one.txt"), "lib/x.sh\n");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  const base = git("rev-parse", "HEAD");
+  writeFileSync(path.join(dir, "lib/z.sh"), "z\n");
+  writeFileSync(path.join(dir, "all.txt"), "lib/x.sh\nlib/y.sh\nlib/z.sh\n");
+  writeFileSync(path.join(dir, "note.md"), "lib/x.sh lib/y.sh\n");
+  git("add", ".");
+  git("commit", "-qm", "add z");
+  const head = git("rev-parse", "HEAD");
+  const bundle = path.join(dir, "bundle");
+  const r = run("bash", [COLLECT, "--base", base, "--head", head, bundle], dir);
+  assert.equal(r.code, 0, r.err);
+  // all.txt は z を載せている。one.txt は兄弟を 1 つしか名指ししない。足した .md(note.md)は起点にしない
+  assert.equal(
+    readFileSync(path.join(bundle, "cochange.tsv"), "utf8"),
+    "lib/z.sh\t2\tlist.txt\nlib/z.sh\t2\tnote.md\n",
+  );
+});
+
+test("正しい guide.json からページを作り、文字列を escape し、head に固定したリンクを張る", () => {
+  const repo = makeRepo();
+  const r = build(repo, validGuide());
+  assert.equal(r.code, 0, r.err);
+  const html = readFileSync(r.out.trim(), "utf8");
+  assert.match(r.out.trim(), /owner-repo-[0-9a-f]{7}\.html$/);
+  assert.ok(html.includes("題 &lt;script&gt;"));
+  assert.ok(!html.includes("題 <script>"));
+  assert.ok(html.includes(`https://github.com/owner/repo/blob/${repo.head}/a.sh#L10`));
+  assert.ok(html.includes("diff から読める事実"));
+  assert.ok(html.includes("走らせていない"));
+});
+
+test("抜粋が実際の行と違えば落とす", () => {
+  const repo = makeRepo();
+  const g = validGuide();
+  g.findings[0].refs[0].excerpt = "three";
+  const r = build(repo, g);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /F1: a\.sh:10: 抜粋の 1 行目が実際の内容と違う/);
+});
+
+test("refs がどれも hunk の外なら落とす", () => {
+  const repo = makeRepo();
+  const g = validGuide();
+  g.findings[0].refs = [{ file: "a.sh", line: 1, excerpt: "one" }];
+  const r = build(repo, g);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /refs の少なくとも 1 つは diff の hunk の中の行を指す/);
+});
+
+test("どのまとまりにも載っていない変更ファイルがあれば落とす", () => {
+  const repo = makeRepo();
+  const g = validGuide();
+  g.units[0].files = ["a.sh"];
+  const r = build(repo, g);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /b\.txt: どの unit の files にも載っていない/);
+});
+
+test("事実・推測・筋書きのどれかが空の指摘は落とす", () => {
+  const repo = makeRepo();
+  for (const key of ["fact", "inference", "scenario"]) {
+    const g = validGuide();
+    g.findings[0][key] = " ";
+    const r = build(repo, g);
+    assert.equal(r.code, 1);
+    assert.match(r.err, new RegExp(`finding F1: ${key} が空`));
+  }
+});
+
+test("調べなかった範囲が無いか、指摘も省いた点も理由なく空なら落とす", () => {
+  const repo = makeRepo();
+  const g = validGuide();
+  g.notExamined = [];
+  g.findings = [];
+  g.omitted = [];
+  const r = build(repo, g);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /notExamined/);
+  assert.match(r.err, /findingsNone/);
+  assert.match(r.err, /omittedNone/);
+  g.notExamined = [{ area: "実行", why: "走らせていない" }];
+  g.findingsNone = "どの候補も筋書きが書けなかった";
+  g.omittedNone = "候補が無かった";
+  assert.equal(build(repo, g).code, 0);
+});

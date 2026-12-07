@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>/*TITLE*/</title>
+<style>
+/* VOICE: 校正刷りに付ける回覧票。落ち着いた紙面に、読む順番と赤字だけが目立つ
+   IDEA: レビュアーへのハンドオフ。全体像 → 設計の核 → 残りの順に、注意を払う場所を示す
+   PICTURE: まとまりの依存図。リスクの色と太枠の「核」で、どこから読むかが一目で分かる
+   COLOUR and TYPE: 白地と墨、赤(高)・黄(中)・灰(低)。事実は実線、推測は破線で書き分ける
+   LAYOUT: 1 段組み。詳細は details に畳み、調べなかった範囲だけは畳まない */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfaf7,#14161b);--surface:light-dark(#ffffff,#1c1f26);--ink:light-dark(#1d1f24,#e7e8ec);
+  --muted:light-dark(#5d6370,#a3a9b6);--line:light-dark(#dcdad3,#343844);--accent:light-dark(#1f4fb8,#8db0ff);
+  --high:light-dark(#b42318,#ff8f85);--high-bg:light-dark(#fdecea,#3a1d1b);--mid:light-dark(#8a5a00,#f2c66d);
+  --mid-bg:light-dark(#fff4d6,#3a3018);--low:light-dark(#5d6370,#a3a9b6);--low-bg:light-dark(#efeff1,#262a33);
+  --code-bg:light-dark(#f3f2ee,#22262e);
+  --body:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 var(--body);overflow-x:clip}
+.wrap{max-width:880px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px) 96px;display:grid;gap:36px}
+a{color:var(--accent)}
+code{font-family:var(--mono);font-size:.9em;background:var(--code-bg);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+header{display:grid;gap:10px}
+.eyebrow{font-size:13px;color:var(--muted)}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.25;margin:0;text-wrap:balance}
+.lede{margin:0;max-width:68ch}
+.toc{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+h2{font-size:22px;margin:0 0 12px;line-height:1.3}
+h3{font-size:18px;margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;line-height:1.4}
+h4{font-size:16px;margin:0;line-height:1.5}
+section{display:grid;gap:14px}
+.muted{color:var(--muted);font-size:14px}
+figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:8px}
+figcaption{font-size:13px;color:var(--muted)}
+.scroll{overflow-x:auto}
+svg{display:block;max-width:100%;height:auto;font-family:var(--body)}
+.box rect{fill:var(--low-bg);stroke:var(--low);stroke-width:1.5}
+.box.mid rect{fill:var(--mid-bg);stroke:var(--mid)}
+.box.high rect{fill:var(--high-bg);stroke:var(--high)}
+.box.core rect{stroke-width:3.5}
+.box text{fill:var(--ink);font-size:15px;font-weight:600}
+.box text.sub{fill:var(--muted);font-size:12px;font-weight:400}
+.edge{fill:none;stroke:var(--muted);stroke-width:1.5;marker-end:url(#arr)}
+.head{fill:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface)}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px;white-space:nowrap}
+.risk{font-size:12px;font-weight:700;border-radius:999px;padding:1px 9px;white-space:nowrap}
+.risk.high{color:var(--high);background:var(--high-bg)}.risk.mid{color:var(--mid);background:var(--mid-bg)}.risk.low{color:var(--low);background:var(--low-bg)}
+.uid,.fid{font-family:var(--mono);font-size:14px;color:var(--muted);margin-right:8px}
+.unit{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px clamp(14px,2.5vw,22px);display:grid;gap:12px}
+.unit>p{margin:0}
+.unseen{border:2px solid var(--high);border-radius:12px;padding:14px 18px;background:var(--surface)}
+.unseen ul{margin:8px 0 0;padding-left:1.2em}
+.unseen p{margin:4px 0 0}
+.finding{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:10px}
+.fact,.infer{padding:8px 12px;border-radius:8px}
+.fact{border-left:4px solid var(--ink);background:var(--code-bg)}
+.infer{border:1.5px dashed var(--muted)}
+.lab{font-size:12px;font-weight:700;color:var(--muted)}
+.fact p,.infer p{margin:2px 0 0}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:15px}
+dt{font-weight:700;color:var(--muted);font-size:13px;padding-top:2px}
+dd{margin:0}
+details>summary{cursor:pointer;font-size:14px;color:var(--accent)}
+details>summary h2{display:inline;font-size:18px;color:var(--ink)}
+.ref{margin-top:10px}
+.refhead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-family:var(--mono);font-size:13px}
+.tag{font-family:var(--body);font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px}
+pre{margin:4px 0 0;background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:13px/1.55 var(--mono);overflow-x:auto}
+.files{margin:6px 0;padding-left:1.2em;font-size:14px}
+.none{margin:0;color:var(--muted);font-size:14px}
+html{scroll-padding-top:24px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-size:12px}dl{grid-template-columns:1fr}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<!--BODY-->
+</body>
+</html>
