@@ -85,7 +85,7 @@
 [includeIf "gitdir:~/.local/share/chezmoi/"]
   path = ~/.config/git/personal.inc
 
-{{/* ssh→https の insteadOf。Claude Code のネイティブサンドボックスは HTTP(S) プロキシ経由の egress だけを許可し github.com:22 への生 TCP を拒否するので、SSH 形式の remote を HTTPS に寄せる(実測: scp 形式のままだと `ssh: Could not resolve hostname github.com`、ssh:// 形式はサンドボックスが注入する SOCKS5 の nc が拒否されて `Broken pipe`)。scp 形式(git@github.com:)と ssh://git@github.com/ 形式の両方を書く。https→ssh の逆向きルールと共存させると、こちらが効かなくなる(GIT_TRACE=1 で実測。git 内部の仕組みは未特定。共存させないこと)。認証は credential.helper の GCM。helper を空値で始めるのは、/opt/homebrew/etc/gitconfig の osxkeychain など先に積まれた helper を捨てるため。 */ -}}
+{{/* ssh→https の insteadOf。GitHub の認証経路を HTTPS + GCM の 1 つに揃えるため、SSH 形式の remote を HTTPS に寄せる。SSH のままだと、nono の内側では生 TCP が拒否されて通らない(dot_config/nono/CLAUDE.md)。Claude Code のネイティブサンドボックスは GIT_SSH_COMMAND に HTTP CONNECT の ProxyCommand を注入するので github.com:22 の sshd までは届くが、サンドボックス内から 1Password agent の鍵で認証まで通るかは確かめていない(Claude Code 2.1.337 で実測したのは、鍵を渡さない ssh が `Permission denied (publickey)` で止まるところまで。ProxyCommand を外した素の ssh は `Could not resolve hostname github.com`)。scp 形式(git@github.com:)と ssh://git@github.com/ 形式の両方を書く。https→ssh の逆向きルールと共存させると、こちらが効かなくなる(GIT_TRACE=1 で実測。git 内部の仕組みは未特定。共存させないこと)。認証は credential.helper の GCM。helper を空値で始めるのは、/opt/homebrew/etc/gitconfig の osxkeychain など先に積まれた helper を捨てるため。 */ -}}
 [url "https://github.com/"]
   insteadOf = git@github.com:
   insteadOf = ssh://git@github.com/
