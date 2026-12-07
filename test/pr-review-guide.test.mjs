@@ -91,6 +91,7 @@ test("collect.sh は base の時点のホットスポットと base...head の�
   const repo = makeRepo();
   const meta = JSON.parse(readFileSync(path.join(repo.bundle, "meta.json"), "utf8"));
   assert.equal(meta.repo, "owner/repo");
+  assert.equal(meta.web, "https://github.com/owner/repo");
   assert.equal(meta.base, repo.base);
   assert.equal(meta.head, repo.head);
   // a.sh は base の時点で 2 コミット(うち fix 1)。PR の中の "feat: three" は数えない。b.txt は base に無い
@@ -148,6 +149,37 @@ test("正しい guide.json からページを作り、文字列を escape し、
   assert.ok(html.includes(`https://github.com/owner/repo/blob/${repo.head}/a.sh#L10`));
   assert.ok(html.includes("diff から読める事実"));
   assert.ok(html.includes("走らせていない"));
+});
+
+test("GitHub と分からない remote ではファイルへのリンクを張らない", () => {
+  const repo = makeRepo();
+  const metaPath = path.join(repo.bundle, "meta.json");
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  assert.equal(
+    run("git", ["remote", "set-url", "origin", "https://git.example.com/owner/repo.git"], repo.dir)
+      .code,
+    0,
+  );
+  const r0 = run(
+    "bash",
+    [COLLECT, "--base", meta.base, "--head", meta.head, repo.bundle],
+    repo.dir,
+  );
+  assert.equal(r0.code, 0, r0.err);
+  assert.equal(JSON.parse(readFileSync(metaPath, "utf8")).web, "");
+  const r = build(repo, validGuide());
+  assert.equal(r.code, 0, r.err);
+  const html = readFileSync(r.out.trim(), "utf8");
+  assert.ok(!html.includes("/blob/"));
+  assert.ok(html.includes("a.sh:10"));
+});
+
+test("対象リポジトリの外で build.mjs を流すと、その理由で止まる", () => {
+  const repo = makeRepo();
+  writeFileSync(path.join(repo.bundle, "guide.json"), JSON.stringify(validGuide()));
+  const r = run("node", [BUILD, repo.bundle], tmpdir());
+  assert.equal(r.code, 2);
+  assert.match(r.err, /対象リポジトリの作業ツリーの中で実行する/);
 });
 
 test("抜粋が実際の行と違えば落とす", () => {

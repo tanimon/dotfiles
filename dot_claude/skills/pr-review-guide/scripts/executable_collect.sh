@@ -6,7 +6,8 @@
 #   collect.sh --base <rev> --head <rev> [<出力ディレクトリ>]   # gh を使わず手元の範囲を集める
 #
 # 出力(既定は ~/.cache/pr-review-guide/<repo>-<PR 番号か head の短い SHA>/):
-#   meta.json     repo・PR 番号・URL・題・本文・base(merge-base)・head・visibility
+#   meta.json     repo・PR 番号・URL・題・本文・base(merge-base)・head・visibility・web(リポジトリのページの URL。
+#                 ファイルへのリンクの起点。GitHub と分からない remote では空)
 #   diff.patch    base...head の差分(-U3、外部 diff なし)
 #   files.tsv     変更ファイルごとの追加行数・削除行数・パス(git diff --numstat)
 #   commits.txt   base..head のコミット(短い SHA と題)
@@ -66,7 +67,7 @@ fi
 
 git rev-parse --git-dir >/dev/null 2>&1 || die 'git リポジトリの中で実行する'
 
-number=null url='' title='' body='' visibility=unknown repo=''
+number=null url='' title='' body='' visibility=unknown repo='' web=''
 if [[ -n "$pr" ]]; then
     view=$(gh pr view "$pr" --json number,url,title,body,baseRefOid,headRefOid) || die "gh pr view $pr に失敗した"
     number=$(jq -r .number <<<"$view")
@@ -76,6 +77,7 @@ if [[ -n "$pr" ]]; then
     base_rev=$(jq -r .baseRefOid <<<"$view")
     head_rev=$(jq -r .headRefOid <<<"$view")
     repo=$(sed -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")
+    web=${url%/pull/*}
     # fork の PR や手元に無い base も読めるように、PR の head と base を取ってくる
     git cat-file -e "$head_rev^{commit}" 2>/dev/null ||
         git fetch --quiet origin "refs/pull/$number/head" || die "PR #$number の head を fetch できない"
@@ -85,6 +87,7 @@ if [[ -n "$pr" ]]; then
 else
     remote=$(git remote get-url origin 2>/dev/null) || remote=
     repo=$(sed -E 's#^(git@[^:]+:|https://[^/]+/)##; s#\.git$##' <<<"$remote")
+    case $remote in git@github.com:* | https://github.com/*) web="https://github.com/$repo" ;; esac
 fi
 
 head=$(git rev-parse --verify "$head_rev^{commit}") || die "head を解決できない: $head_rev"
@@ -140,8 +143,8 @@ while IFS= read -r added; do
 done < <(git diff --no-ext-diff --name-only --diff-filter=A "$base" "$head")
 
 jq -n --arg repo "$repo" --argjson number "$number" --arg url "$url" --arg title "$title" --arg body "$body" \
-    --arg base "$base" --arg head "$head" --arg visibility "$visibility" \
-    '{repo: $repo, number: $number, url: $url, title: $title, body: $body, base: $base, head: $head, visibility: $visibility}' \
+    --arg base "$base" --arg head "$head" --arg visibility "$visibility" --arg web "$web" \
+    '{repo: $repo, number: $number, url: $url, title: $title, body: $body, base: $base, head: $head, visibility: $visibility, web: $web}' \
     >"$out/meta.json"
 
 printf '%s\n' "$out"

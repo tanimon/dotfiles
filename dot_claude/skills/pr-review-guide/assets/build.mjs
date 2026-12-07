@@ -20,6 +20,14 @@ const read = (name) => fs.readFileSync(path.join(bundle, name), "utf8");
 const meta = JSON.parse(read("meta.json"));
 const guide = JSON.parse(read("guide.json"));
 const hunks = parseDiff(read("diff.patch"));
+try {
+  execFileSync("git", ["cat-file", "-e", `${meta.head}^{commit}`], { stdio: "ignore" });
+} catch {
+  console.error(
+    `head ${meta.head} がこのリポジトリに無い。対象リポジトリの作業ツリーの中で実行する`,
+  );
+  process.exit(2);
+}
 
 // diff.patch から、ファイルごとに hunk に現れる行番号の集合を new / old の側別に取る
 function parseDiff(text) {
@@ -187,12 +195,9 @@ const esc = (s) =>
   );
 const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
-const github = /^[\w.-]+\/[\w.-]+$/.test(meta.repo || "")
-  ? `https://github.com/${meta.repo}`
-  : null;
 const permalink = (r) =>
-  github
-    ? `${github}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file}#L${r.line}`
+  meta.web
+    ? `${meta.web}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file}#L${r.line}`
     : null;
 
 function diagram(units) {
