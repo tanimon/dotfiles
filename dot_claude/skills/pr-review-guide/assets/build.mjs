@@ -29,7 +29,8 @@ try {
   process.exit(2);
 }
 
-// diff.patch から、ファイルごとに hunk に現れる行番号の集合を new / old の側別に取る。
+// diff.patch から、ファイルごとに hunk に現れる行番号の集合(new / old)と、そのうち足した行・消した行の集合
+// (newChanged / oldChanged)を取る。
 // "--- " / "+++ " をファイル名の行として読むのは、"diff --git" から最初の "@@" までに限る。hunk の中では
 // "-- " で始まる行を消した行(SQL や Lua のコメント)も "--- " で始まる
 function parseDiff(text) {
@@ -40,18 +41,19 @@ function parseDiff(text) {
   let newNo = 0;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
-      cur = { new: new Set(), old: new Set() };
+      cur = { new: new Set(), old: new Set(), newChanged: new Set(), oldChanged: new Set() };
       inHunk = false;
       continue;
     }
     if (!cur) continue;
+    // 空白を含むパスでは、git は行の末尾にタブを足す
     if (!inHunk && line.startsWith("+++ ")) {
-      const name = line.slice(4).replace(/^b\//, "");
+      const name = line.slice(4).replace(/\t$/, "").replace(/^b\//, "");
       if (name !== "/dev/null") files.set(name, cur);
       continue;
     }
     if (!inHunk && line.startsWith("--- ")) {
-      const name = line.slice(4).replace(/^a\//, "");
+      const name = line.slice(4).replace(/\t$/, "").replace(/^a\//, "");
       if (name !== "/dev/null" && !files.has(name)) files.set(name, cur);
       continue;
     }
@@ -62,9 +64,13 @@ function parseDiff(text) {
       inHunk = true;
       continue;
     }
-    if (line.startsWith("+")) cur.new.add(newNo++);
-    else if (line.startsWith("-")) cur.old.add(oldNo++);
-    else if (line.startsWith(" ")) {
+    if (line.startsWith("+")) {
+      cur.newChanged.add(newNo);
+      cur.new.add(newNo++);
+    } else if (line.startsWith("-")) {
+      cur.oldChanged.add(oldNo);
+      cur.old.add(oldNo++);
+    } else if (line.startsWith(" ")) {
       cur.new.add(newNo++);
       cur.old.add(oldNo++);
     }
@@ -118,7 +124,7 @@ function validate() {
     unitIds.add(u.id);
     need(u, ["id", "title", "purpose"], `unit ${u.id}`);
     if (!Array.isArray(u.files) || u.files.length === 0) errors.push(`unit ${u.id}: files が空`);
-    if (!u.risk || !(u.risk.level in RISK))
+    if (!u.risk || !Object.hasOwn(RISK, u.risk.level))
       errors.push(`unit ${u.id}: risk.level は high / mid / low`);
     else need(u.risk, ["revert", "reach", "hotspot"], `unit ${u.id} の risk`);
   }
@@ -193,6 +199,7 @@ function checkRef(r) {
   }
   const h = hunks.get(r.file);
   r.inDiff = Boolean(h && want.some((_, i) => h[side].has(r.line + i)));
+  r.changed = Boolean(h && want.some((_, i) => h[`${side}Changed`].has(r.line + i)));
   return null;
 }
 
@@ -218,7 +225,7 @@ const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 // ?plain=1 を付けないと、Markdown のように GitHub が描画するファイルでは #L の行に飛ばない
 const permalink = (r) =>
   meta.web
-    ? `${meta.web}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file}?plain=1#L${r.line}`
+    ? `${meta.web}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file.split("/").map(encodeURIComponent).join("/")}?plain=1#L${r.line}`
     : null;
 
 function diagram(units) {
@@ -269,7 +276,7 @@ function diagram(units) {
 function refHtml(r) {
   const link = permalink(r);
   const label = `${esc(r.file)}:${r.line}${r.side === "old" ? "(削除前)" : ""}`;
-  return `<div class="ref"><div class="refhead">${link ? `<a href="${esc(link)}">${label}</a>` : label}<span class="tag">${r.inDiff ? "変更行" : "diff の外"}</span></div><pre>${esc(r.excerpt.replace(/\n$/, ""))}</pre></div>`;
+  return `<div class="ref"><div class="refhead">${link ? `<a href="${esc(link)}">${label}</a>` : label}<span class="tag">${r.changed ? "変更行" : r.inDiff ? "変更の前後の行" : "diff の外"}</span></div><pre>${esc(r.excerpt.replace(/\n$/, ""))}</pre></div>`;
 }
 
 function findingHtml(f) {

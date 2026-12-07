@@ -7,14 +7,14 @@
 #
 # 出力(既定は ~/.cache/pr-review-guide/<repo>-<PR 番号か head の短い SHA>/):
 #   meta.json     repo・PR 番号・URL・題・本文・base(merge-base)・head・visibility・web(リポジトリのページの URL。
-#                 ファイルへのリンクの起点。GitHub と分からない remote では空)
+#                 ファイルへのリンクの起点。--base/--head では origin が github.com を指すときだけ入る)
 #   diff.patch    base...head の差分(-U3、外部 diff なし)
 #   files.tsv     変更ファイルごとの追加行数・削除行数・パス(git diff --numstat)
 #   commits.txt   base..head のコミット(短い SHA と題)
 #   hotspots.tsv  変更ファイルごとの、base の時点から遡って 180 日のコミット数と fix/revert のコミット数・パス
 #   cochange.tsv  足したファイル(.md を除く)ごとに、同じディレクトリの既存ファイルを 2 つ以上名指しして
-#                 いるのに、足したファイルは名指ししていない head のファイル(一覧・設定・許可リストへの
-#                 載せ忘れの候補)。足したファイル・名指しした兄弟の数・候補のパス。足したファイルごとに上位 5 件
+#                 いるのに、足したファイルは名指ししていない head のファイル(足したファイル自身を除く。一覧・
+#                 設定・許可リストへの載せ忘れの候補)。足したファイル・名指しした兄弟の数・候補のパス。足したファイルごとに上位 5 件
 #
 # ホットスポットは base の時点で数える。今日から数えると、この PR の後に入った修正が数に混ざる。
 set -euo pipefail
@@ -66,6 +66,33 @@ elif [[ -z "$pr" ]]; then
 fi
 
 git rev-parse --git-dir >/dev/null 2>&1 || die 'git リポジトリの中で実行する'
+[[ -z "$out" || "$out" == /* ]] || out="$PWD/$out"
+# diff や numstat はリポジトリのルートからのパスを出すが、log・ls-tree の pathspec は cwd から読まれる。ルートに移って揃える
+cd "$(git rev-parse --show-toplevel)" || die 'リポジトリのルートに移れない'
+# [id] や * や先頭の : を含むパスを、glob や pathspec の magic ではなくそのままのパスとして読ませる
+export GIT_LITERAL_PATHSPECS=1
+
+# URL から host と owner/repo を取り、url_host と url_repo に入れる。受ける形は https://[user@]host/o/r、
+# ssh://[user@]host[:port]/o/r、[user@]host:o/r(どれも末尾の .git と / を許す)。ローカルのパスは両方を空にする
+url_host='' url_repo=''
+parse_url() {
+    local u=$1
+    url_host='' url_repo=''
+    case $u in
+    *://*) u=${u#*://} ;;
+    *:*) ;;
+    *) return 0 ;;
+    esac
+    case ${u%%[/:]*} in *@*) u=${u#*@} ;; esac
+    url_host=${u%%[/:]*}
+    [[ -n "$url_host" ]] || return 0
+    u=${u#"$url_host"}
+    u=${u#[:/]}
+    if [[ $u =~ ^[0-9]+/ ]]; then u=${u#*/}; fi
+    u=${u%/}
+    url_repo=${u%.git}
+}
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 
 number=null url='' title='' body='' visibility=unknown repo='' web=''
 if [[ -n "$pr" ]]; then
@@ -76,18 +103,30 @@ if [[ -n "$pr" ]]; then
     body=$(jq -r .body <<<"$view")
     base_rev=$(jq -r .baseRefOid <<<"$view")
     head_rev=$(jq -r .headRefOid <<<"$view")
-    repo=$(sed -E 's#^https://[^/]+/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")
     web=${url%/pull/*}
+    parse_url "$web"
+    pr_host=$url_host repo=$url_repo
+    # PR の宛先リポジトリを指す remote から取る。origin を自分の fork にした作業ツリーでは、PR の head は
+    # upstream などの別の remote にある。照らすのは insteadOf で書き換える前の URL
+    remote=origin
+    while IFS= read -r name; do
+        parse_url "$(git config --get "remote.$name.url" || true)"
+        if [[ -n "$url_host" && "$(lower "$url_host/$url_repo")" == "$(lower "$pr_host/$repo")" ]]; then
+            remote=$name
+            break
+        fi
+    done < <(git remote)
     # fork の PR や手元に無い base も読めるように、PR の head と base を取ってくる
     git cat-file -e "$head_rev^{commit}" 2>/dev/null ||
-        git fetch --quiet origin "refs/pull/$number/head" || die "PR #$number の head を fetch できない"
+        git fetch --quiet "$remote" "refs/pull/$number/head" || die "PR #$number の head を $remote から fetch できない"
     git cat-file -e "$base_rev^{commit}" 2>/dev/null ||
-        git fetch --quiet origin "$base_rev" || die "base $base_rev を fetch できない"
-    visibility=$(gh repo view "$repo" --json visibility -q .visibility 2>/dev/null) || visibility=unknown
+        git fetch --quiet "$remote" "$base_rev" || die "base $base_rev を $remote から fetch できない"
+    # host を付けないと、gh は GitHub Enterprise の PR でも github.com の同名リポジトリを答える
+    visibility=$(gh repo view "$pr_host/$repo" --json visibility -q .visibility 2>/dev/null) || visibility=unknown
 else
-    remote=$(git remote get-url origin 2>/dev/null) || remote=
-    repo=$(sed -E 's#^(git@[^:]+:|https://[^/]+/)##; s#\.git$##' <<<"$remote")
-    case $remote in git@github.com:* | https://github.com/*) web="https://github.com/$repo" ;; esac
+    parse_url "$(git config --get remote.origin.url || true)"
+    repo=$url_repo
+    [[ "$(lower "$url_host")" != github.com ]] || web="https://github.com/$repo"
 fi
 
 head=$(git rev-parse --verify "$head_rev^{commit}") || die "head を解決できない: $head_rev"
@@ -130,12 +169,20 @@ while IFS=$'\t' read -r _ _ file; do
     printf '%s\t%s\t%s\n' "$commits" "$fixes" "$file" >>"$out/hotspots.tsv"
 done <"$out/files.tsv"
 
+added_files=$(git -c core.quotePath=false diff --no-ext-diff --name-only --diff-filter=A "$base" "$head")
 : >"$out/cochange.tsv"
 while IFS= read -r added; do
+    [[ -n "$added" ]] || continue
     case $added in *.md) continue ;; esac
     dir=$(dirname "$added")
-    [[ "$dir" != . ]] || dir=''
-    siblings=$(git -c core.quotePath=false ls-tree --name-only "$base" -- "${dir:+$dir/}") || continue
+    # 兄弟は、base の時点で同じディレクトリにあったファイル(サブディレクトリは数えない)。git は空の pathspec を
+    # 拒否するので、直下のファイルではパスを渡さない
+    if [[ "$dir" == . ]]; then
+        tree=$(git -c core.quotePath=false ls-tree "$base") || continue
+    else
+        tree=$(git -c core.quotePath=false ls-tree "$base" -- "$dir/") || continue
+    fi
+    siblings=$(awk -F'\t' '$1 ~ / blob / { print $2 }' <<<"$tree")
     [[ -n "$siblings" ]] || continue
     # 全兄弟を 1 回の grep で探し、「パス:一致した兄弟」の組の重複を除いてパスごとに数える。兄弟ごとに grep すると、
     # 360 ファイルのディレクトリで足したファイル 1 件あたり約 28 秒かかる(1 回にまとめると約 5 秒)
@@ -149,9 +196,11 @@ while IFS= read -r added; do
         while read -r count path; do
             [[ "$count" -ge 2 ]] || break
             grep -qxF "$head:$path" <<<"$naming_added" && continue
+            # 足したファイル自身は自分の名前を書かないので、兄弟を名指ししていれば必ず残る。載せ忘れの候補ではない
+            [[ "$path" != "$added" ]] || continue
             printf '%s\t%s\t%s\n' "$added" "$count" "$path"
         done | head -n 5 >>"$out/cochange.tsv" || true
-done < <(git -c core.quotePath=false diff --no-ext-diff --name-only --diff-filter=A "$base" "$head")
+done <<<"$added_files"
 
 jq -n --arg repo "$repo" --argjson number "$number" --arg url "$url" --arg title "$title" --arg body "$body" \
     --arg base "$base" --arg head "$head" --arg visibility "$visibility" --arg web "$web" \
