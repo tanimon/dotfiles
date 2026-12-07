@@ -537,3 +537,33 @@ test("PR モードは、GitHub Enterprise の PR の visibility をその host �
   assert.equal(r.code, 0, r.err);
   assert.match(r.gh, /^repo view ghe\.example\.com\/acme\/tool /m);
 });
+
+test("remote の URL の owner が数字だけでも削らない", () => {
+  const repo = makeRepo();
+  for (const remote of [
+    "https://github.com/123/repo.git",
+    "git@github.com:123/repo.git",
+    "ssh://git@github.com:22/123/repo.git",
+  ]) {
+    assert.equal(run("git", ["remote", "set-url", "origin", remote], repo.dir).code, 0);
+    const r = run(
+      "bash",
+      [COLLECT, "--base", repo.base, "--head", repo.head, repo.bundle],
+      repo.dir,
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(
+      JSON.parse(readFileSync(path.join(repo.bundle, "meta.json"), "utf8")).repo,
+      "123/repo",
+      remote,
+    );
+  }
+});
+
+test("cochange の兄弟にサブディレクトリの名前は数えない", () => {
+  const repo = makeRepoWith(
+    [{ files: { "lib/x.sh": "x\n", "lib/sub/y.sh": "y\n", "list.txt": "lib/x.sh\nlib/sub\n" } }],
+    (_git, write) => write({ "lib/z.sh": "z\n" }),
+  );
+  assert.equal(readFileSync(path.join(repo.bundle, "cochange.tsv"), "utf8"), "");
+});

@@ -76,10 +76,10 @@ export GIT_LITERAL_PATHSPECS=1
 # ssh://[user@]host[:port]/o/r、[user@]host:o/r(どれも末尾の .git と / を許す)。ローカルのパスは両方を空にする
 url_host='' url_repo=''
 parse_url() {
-    local u=$1
+    local u=$1 scheme=''
     url_host='' url_repo=''
     case $u in
-    *://*) u=${u#*://} ;;
+    *://*) u=${u#*://} scheme=1 ;;
     *:*) ;;
     *) return 0 ;;
     esac
@@ -87,8 +87,13 @@ parse_url() {
     url_host=${u%%[/:]*}
     [[ -n "$url_host" ]] || return 0
     u=${u#"$url_host"}
-    u=${u#[:/]}
-    if [[ $u =~ ^[0-9]+/ ]]; then u=${u#*/}; fi
+    # scheme のある URL で host の直後が : なら、続く数字は port(ssh://host:22/o/r)。scp 形式の : の後は owner
+    if [[ -n "$scheme" && $u == :* ]]; then
+        u=${u#:}
+        u=${u#*/}
+    else
+        u=${u#[:/]}
+    fi
     u=${u%/}
     url_repo=${u%.git}
 }
