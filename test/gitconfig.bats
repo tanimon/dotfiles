@@ -14,7 +14,7 @@
 #
 # 描画は test/helpers/render.bash を通す。chezmoi が無いときに skip せず失敗させるのも seam が担う。
 #
-# push の契約は personal だけで見る。work では SSH 形式の GitHub remote を HTTPS に寄せる契約を見る。
+# push の契約は personal だけで見る。SSH 形式の GitHub remote を HTTPS に寄せる契約は両 profile で見る。
 
 setup_file() {
     load 'helpers/render'
@@ -93,23 +93,37 @@ setup() {
     assert_output --partial 'branch.feature.remote origin'
 }
 
-# work では SSH 形式の GitHub remote を HTTPS に寄せる(dot_gitconfig.tmpl の work 分岐のコメントに理由)。
-# 書き換えは git remote get-url の出力に現れるので、ネットワークなしで確かめられる
-@test "work: scp 形式と ssh:// 形式の GitHub remote が https に書き換わる" {
-    cp "$GITCONFIG_WORK" "$HOME/.gitconfig"
+# SSH 形式の GitHub remote を HTTPS に寄せる(理由は dot_gitconfig.tmpl の url.insteadOf のコメント)。
+# 書き換えは git remote get-url の出力に現れるので、ネットワークなしで確かめられる。
+# --push も見る。pushInsteadOf があると push だけが SSH 経路に戻るため
+assert_github_ssh_rewritten() {
     git -C "$REPO" remote add scp git@github.com:o/r.git
     git -C "$REPO" remote add sshurl ssh://git@github.com/o/r.git
 
-    run git -C "$REPO" remote get-url scp
-    assert_success
-    assert_output 'https://github.com/o/r.git'
+    local name
+    for name in scp sshurl; do
+        run git -C "$REPO" remote get-url "$name"
+        assert_success
+        assert_output 'https://github.com/o/r.git'
 
-    run git -C "$REPO" remote get-url sshurl
-    assert_success
-    assert_output 'https://github.com/o/r.git'
+        run git -C "$REPO" remote get-url --push "$name"
+        assert_success
+        assert_output 'https://github.com/o/r.git'
+    done
 }
 
-@test "対比: personal では GitHub の SSH remote は書き換わらない" {
+@test "personal: scp 形式と ssh:// 形式の GitHub remote が fetch も push も https に書き換わる" {
+    assert_github_ssh_rewritten
+}
+
+@test "work: scp 形式と ssh:// 形式の GitHub remote が fetch も push も https に書き換わる" {
+    cp "$GITCONFIG_WORK" "$HOME/.gitconfig"
+    assert_github_ssh_rewritten
+}
+
+# 対比: get-url が描画した ~/.gitconfig の書き換えを映していることを示す。グローバル設定が無ければ SSH のまま
+@test "対比: グローバル設定が無いと GitHub の SSH remote は書き換わらない" {
+    export GIT_CONFIG_GLOBAL=/dev/null
     git -C "$REPO" remote add scp git@github.com:o/r.git
 
     run git -C "$REPO" remote get-url scp
@@ -117,13 +131,28 @@ setup() {
     assert_output 'git@github.com:o/r.git'
 }
 
-# https→ssh の逆向きルールと共存させると ssh→https が効かなくなる(dot_gitconfig.tmpl の work 分岐のコメント)。
+# HTTPS の認証は GCM が担う。claude-code.inc は空値で helper を捨ててからラッパー経由で GCM に委譲するので、
+# 対話ターミナルの git(~/.gitconfig だけ)で見る
+@test "両 profile で credential.helper が GCM だけになる" {
+    local profile_file
+    for profile_file in "$GITCONFIG_PERSONAL" "$GITCONFIG_WORK"; do
+        cp "$profile_file" "$HOME/.gitconfig"
+        run env GIT_CONFIG_GLOBAL="$HOME/.gitconfig" git -C "$REPO" config --get-all credential.helper
+        assert_success
+        assert_output "$(printf '\n/usr/local/share/gcm-core/git-credential-manager')"
+    done
+}
+
+# https→ssh の逆向きルールと共存させると ssh→https が効かなくなる(dot_gitconfig.tmpl の url.insteadOf のコメント)。
 # pushInsteadOf も見る。https→ssh の pushInsteadOf があると push だけが SSH 経路に戻るため。
 # 値は http:// も、スキームの大文字小文字の違いも捕まえる(どれも ssh 以外の経路から SSH に寄せる逆向きのルール)
-@test "work: http(s) から書き換える逆向きの insteadOf と pushInsteadOf が無い" {
-    run git config --file "$GITCONFIG_WORK" --get-regexp '^url\..*\.(push)?insteadof$'
-    assert_success
-    refute_line --regexp ' [Hh][Tt][Tt][Pp][Ss]?://'
+@test "両 profile に http(s) から書き換える逆向きの insteadOf と pushInsteadOf が無い" {
+    local profile_file
+    for profile_file in "$GITCONFIG_PERSONAL" "$GITCONFIG_WORK"; do
+        run git config --file "$profile_file" --get-regexp '^url\..*\.(push)?insteadof$'
+        assert_success
+        refute_line --regexp ' [Hh][Tt][Tt][Pp][Ss]?://'
+    done
 }
 
 # profile ごとに描画して契約を見るのは .profile で分岐するテンプレートだけ(test/helpers/render.bash)。

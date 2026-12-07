@@ -642,7 +642,7 @@
         "~/.config/gh"
       ]
     },
-    {{/* git push *: 当初は remote が git@github.com: 形式で github.com:22 への生 TCP が必要だったためサンドボックス外に出した。dot_gitconfig.tmpl の insteadOf を ssh→https に反転したので不要になっているはずだが、sandbox 設定はセッション開始時に読まれるため fresh session でしか検証できず、まだ外していない(未検証のフォローアップ。docs/solutions/workflow-issues/verification-through-the-wrong-resolution-path.md)。残存リスク(受容): git-push-guard フックが止めるのは破壊的な綴りだけなので、素の push は無確認で network.allowedDomains をバイパスする。塞ぐならここから git push * を外す。git commit はここに含めない: サンドボックス内で走るので、リポジトリ管理の pre-commit hook も Seatbelt の内側で実行される(worktree の共通 git dir への書き込みは Claude Code が自動許可。実測済み)。cwd 外へ書く・許可外ドメインへ通信する hook を足すときは allowWrite / allowedDomains の調整が要る。 */ -}}
+    {{/* git push *: remote が git@github.com: 形式だと push は github.com:22 への SSH になり、サンドボックス内から鍵で認証まで通るかを確かめていないため(dot_gitconfig.tmpl の insteadOf のコメント)、サンドボックス外で走らせている。insteadOf が両 profile で ssh→https に寄せるので不要のはずだが、sandbox 設定はセッション開始時に読まれるため fresh session でしか検証できず、まだ外していない(未検証のフォローアップ。docs/solutions/workflow-issues/verification-through-the-wrong-resolution-path.md)。残存リスク(受容): git-push-guard フックが止めるのは破壊的な綴りだけなので、素の push は無確認で network.allowedDomains をバイパスする。塞ぐならここから git push * を外す。git commit はここに含めない: サンドボックス内で走るので、リポジトリ管理の pre-commit hook も Seatbelt の内側で実行される(worktree の共通 git dir への書き込みは Claude Code が自動許可。実測済み)。cwd 外へ書く・許可外ドメインへ通信する hook を足すときは allowWrite / allowedDomains の調整が要る。 */ -}}
     "excludedCommands": [
       "docker *",
       "gcloud *",
