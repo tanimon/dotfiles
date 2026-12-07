@@ -146,7 +146,7 @@ test("正しい guide.json からページを作り、文字列を escape し、
   assert.match(r.out.trim(), /owner-repo-[0-9a-f]{7}\.html$/);
   assert.ok(html.includes("題 &lt;script&gt;"));
   assert.ok(!html.includes("題 <script>"));
-  assert.ok(html.includes(`https://github.com/owner/repo/blob/${repo.head}/a.sh#L10`));
+  assert.ok(html.includes(`https://github.com/owner/repo/blob/${repo.head}/a.sh?plain=1#L10`));
   assert.ok(html.includes("diff から読める事実"));
   assert.ok(html.includes("走らせていない"));
 });
@@ -320,4 +320,31 @@ test("cochange は日本語の名前の兄弟とそれを名指しする一覧�
     readFileSync(path.join(repo.bundle, "cochange.tsv"), "utf8"),
     "lib/丙.sh\t2\t一覧.txt\n",
   );
+});
+
+test("hunk の中の「-- 」で始まる行を消しても、削除前の行番号がずれない", () => {
+  const lines = ["1", "2", "3", "-- comment", "5", "6", "7"];
+  const repo = makeRepoWith([{ files: { "q.sql": `${lines.join("\n")}\n` } }], (_git, write) =>
+    write({ "q.sql": `${lines.filter((l) => l !== "-- comment").join("\n")}\n` }),
+  );
+  const g = validGuide();
+  g.units[0].files = ["q.sql"];
+  g.findings[0].refs = [{ file: "q.sql", line: 7, side: "old", excerpt: "7" }];
+  const r = build(repo, g);
+  assert.equal(r.code, 0, r.err);
+});
+
+test("まとまりの依存が循環していれば落とす", () => {
+  const repo = makeRepo();
+  const self = validGuide();
+  self.units[0].deps = ["U1"];
+  const pair = validGuide();
+  pair.units[0].files = ["a.sh"];
+  pair.units[0].deps = ["U2"];
+  pair.units.push({ ...pair.units[0], id: "U2", core: false, files: ["b.txt"], deps: ["U1"] });
+  for (const g of [self, pair]) {
+    const r = build(repo, g);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /依存が循環している/);
+  }
 });

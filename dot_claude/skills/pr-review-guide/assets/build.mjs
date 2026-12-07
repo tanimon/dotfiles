@@ -29,24 +29,28 @@ try {
   process.exit(2);
 }
 
-// diff.patch から、ファイルごとに hunk に現れる行番号の集合を new / old の側別に取る
+// diff.patch から、ファイルごとに hunk に現れる行番号の集合を new / old の側別に取る。
+// "--- " / "+++ " をファイル名の行として読むのは、"diff --git" から最初の "@@" までに限る。hunk の中では
+// "-- " で始まる行を消した行(SQL や Lua のコメント)も "--- " で始まる
 function parseDiff(text) {
   const files = new Map();
   let cur = null;
+  let inHunk = false;
   let oldNo = 0;
   let newNo = 0;
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git ")) {
       cur = { new: new Set(), old: new Set() };
+      inHunk = false;
       continue;
     }
     if (!cur) continue;
-    if (line.startsWith("+++ ")) {
+    if (!inHunk && line.startsWith("+++ ")) {
       const name = line.slice(4).replace(/^b\//, "");
       if (name !== "/dev/null") files.set(name, cur);
       continue;
     }
-    if (line.startsWith("--- ")) {
+    if (!inHunk && line.startsWith("--- ")) {
       const name = line.slice(4).replace(/^a\//, "");
       if (name !== "/dev/null" && !files.has(name)) files.set(name, cur);
       continue;
@@ -55,6 +59,7 @@ function parseDiff(text) {
     if (h) {
       oldNo = Number(h[1]);
       newNo = Number(h[2]);
+      inHunk = true;
       continue;
     }
     if (line.startsWith("+")) cur.new.add(newNo++);
@@ -120,6 +125,21 @@ function validate() {
   for (const u of guide.units)
     for (const d of u.deps || [])
       if (!unitIds.has(d)) errors.push(`unit ${u.id}: deps の ${d} が無い`);
+  // 図は依存の深さで列を決めるので、循環(自分への依存を含む)があると列が欠けて描けない
+  const byId = new Map(guide.units.map((u) => [u.id, u]));
+  const state = new Map();
+  const visit = (u, trail) => {
+    if (state.get(u.id) === "done") return;
+    if (state.get(u.id) === "open") {
+      const loop = [...trail.slice(trail.indexOf(u.id)), u.id];
+      errors.push(`まとまりの依存が循環している: ${loop.join(" → ")}`);
+      return;
+    }
+    state.set(u.id, "open");
+    for (const d of u.deps || []) if (byId.has(d)) visit(byId.get(d), [...trail, u.id]);
+    state.set(u.id, "done");
+  };
+  for (const u of guide.units) visit(u, []);
   if (!guide.units.some((u) => u.core)) errors.push("core: true の unit(設計の核)が 1 つも無い");
   const covered = new Set(guide.units.flatMap((u) => u.files || []));
   for (const f of changedFiles())
@@ -195,9 +215,10 @@ const esc = (s) =>
   );
 const rich = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
+// ?plain=1 を付けないと、Markdown のように GitHub が描画するファイルでは #L の行に飛ばない
 const permalink = (r) =>
   meta.web
-    ? `${meta.web}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file}#L${r.line}`
+    ? `${meta.web}/blob/${(r.side || "new") === "new" ? meta.head : meta.base}/${r.file}?plain=1#L${r.line}`
     : null;
 
 function diagram(units) {
