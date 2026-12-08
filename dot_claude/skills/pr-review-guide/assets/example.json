@@ -1,0 +1,72 @@
+{
+  "summary": "画像の縮小サービスで、設定ファイルのキャッシュの項目を `cache` から `storage.cache` に移し、読み込み部を新しい形に合わせる。外から見える変化は、設定の書き方が変わること。",
+  "units": [
+    {
+      "id": "U1",
+      "title": "設定の読み込み",
+      "purpose": "`storage.cache` を読み、既定値を埋める。",
+      "files": ["src/config.ts", "test/config.test.ts"],
+      "risk": {
+        "level": "high",
+        "revert": "コードは revert で戻るが、新しい形に書き換えた利用者の設定は戻らない",
+        "reach": "サービスの起動のたびにすべての環境で読まれる",
+        "hotspot": "180 日で 23 コミット、うち fix 6"
+      },
+      "deps": [],
+      "core": true
+    },
+    {
+      "id": "U2",
+      "title": "設定の見本と説明",
+      "purpose": "見本の設定ファイルと README を新しい形に書き換える。",
+      "files": ["config.example.yaml", "README.md"],
+      "risk": {
+        "level": "low",
+        "revert": "revert で戻る",
+        "reach": "読む人だけ",
+        "hotspot": "180 日で 2 コミット、fix 0"
+      },
+      "deps": ["U1"]
+    }
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "unit": "U1",
+      "title": "古い `cache` の項目が黙って無視される",
+      "fact": "読み込み部は `storage.cache` だけを読み、`cache` を読む行を消した。古い形を見つけたときの警告もエラーも無い。",
+      "inference": "古い形のままの設定で起動すると、キャッシュの設定が既定値に戻り、そのことは起動ログにも出ない。",
+      "scenario": "`cache.ttl: 3600` を書いた既存の環境に配置 → 起動は成功 → ttl は既定の 60 秒になり、キャッシュの当たる率が落ちる。",
+      "check": "古い形の設定ファイルを渡して起動し、読まれた ttl をログか debug 出力で見る。",
+      "refs": [
+        {
+          "file": "src/config.ts",
+          "line": 42,
+          "excerpt": "  const cache = raw.storage?.cache ?? {};"
+        },
+        {
+          "file": "src/config.ts",
+          "line": 40,
+          "side": "old",
+          "excerpt": "  const cache = raw.cache ?? {};"
+        }
+      ]
+    }
+  ],
+  "omitted": [
+    {
+      "point": "既定値の定数の名前が他のファイルと揃っていない",
+      "reason": "壊れ方の筋書きが書けない(読みやすさだけ)"
+    }
+  ],
+  "notExamined": [
+    {
+      "area": "サービスの起動",
+      "why": "テストもサービスも走らせていない。読んだのは差分と head の該当ファイルだけ"
+    },
+    {
+      "area": "利用者の手元にある設定ファイル",
+      "why": "どれだけの環境が古い形を使っているかは、リポジトリからは分からない"
+    }
+  ]
+}
