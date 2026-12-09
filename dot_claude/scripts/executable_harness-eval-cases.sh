@@ -243,7 +243,7 @@ run_case() { # <依頼の要素(JSON)> <id> <残りの予算>
         not_evaluated "$title" "$id" eval_failed
         return 0
     fi
-    (cd "$stage" && HARNESS_DISABLE=1 claude plugin eval . --ablation with-without --no-publish --trust-plugin \
+    (cd "$stage" && HARNESS_DISABLE=1 HARNESS_UNATTENDED=1 claude plugin eval . --ablation with-without --no-publish --trust-plugin \
         --threshold 0 --runs "$RUNS" --max-cost-usd "$budget" --json "$stage/result.json" \
         ${allow[@]+"${allow[@]}"}) >"$dir/run.log" 2>&1 || status=$?
     rm -f "$dir/result.json"
