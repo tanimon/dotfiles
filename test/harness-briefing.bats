@@ -6,6 +6,7 @@ setup() {
     export HOME="$BATS_TEST_TMPDIR"
     HDIR="$HOME/.claude/harness"
     mkdir -p "$HDIR"
+    unset HARNESS_UNATTENDED
     # 週次ジョブの plist が無いときの判定は OS で変わるので、既定は launchd の無い OS にする
     stub_uname Linux
 }
@@ -32,6 +33,18 @@ briefing() {
     assert_output --partial 'last review: never'
     assert [ -f "$HDIR/state.json" ]
     assert [ -f "$HDIR/queue.md" ]
+}
+
+@test "無人の実行(HARNESS_UNATTENDED=1)では何も出さず、立っていなければ ATTENTION を出す" {
+    old=$(( $(date +%s) - 30*86400 ))
+    printf '{"version":1,"last_review_epoch":%s}' "$old" > "$HDIR/state.json"
+    printf '## [2026-07-01] some candidate\n- **Status:** pending\n' >> "$HDIR/queue.md"
+    HARNESS_UNATTENDED=1 run --separate-stderr briefing
+    assert_success
+    assert_output ''
+    HARNESS_DISABLE=1 run briefing
+    assert_success
+    assert_output --partial 'ATTENTION'
 }
 
 @test "review overdue with queued work warns with remedy" {

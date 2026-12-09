@@ -27,7 +27,7 @@ setup() {
     load 'helpers/setup'
     load 'helpers/exec-cache'
     # スクリプトが読む環境変数を、このマシンのシェルから漏らさない
-    unset HARNESS_DISABLE HARNESS_WEEKLY_BUDGET_USD HARNESS_WEEKLY_MAX_SESSIONS \
+    unset HARNESS_DISABLE HARNESS_UNATTENDED HARNESS_WEEKLY_BUDGET_USD HARNESS_WEEKLY_MAX_SESSIONS \
         HARNESS_WEEKLY_REVIEW_BUDGET_USD HARNESS_WEEKLY_REPO \
         HARNESS_CLASSIFY_BUDGET_USD HARNESS_CLASSIFY_MAX_ITEMS HARNESS_WEEKLY_EVAL_BUDGET_USD \
         HARNESS_EVAL_RUNS HARNESS_EVAL_BUDGET_USD HARNESS_EVAL_MAX_CASES HARNESS_EVAL_MAX_HISTORY_BYTES HARNESS_EVAL_PLUGIN_TEMPLATE \
@@ -83,7 +83,7 @@ EOF
 printf 'claude' >>"$ARGV_LOG"
 printf ' %s' "$@" >>"$ARGV_LOG"
 printf '\n' >>"$ARGV_LOG"
-printf 'HARNESS_DISABLE=%s\n' "${HARNESS_DISABLE:-}" >>"$ENV_LOG"
+printf 'HARNESS_DISABLE=%s HARNESS_UNATTENDED=%s\n' "${HARNESS_DISABLE:-}" "${HARNESS_UNATTENDED:-}" >>"$ENV_LOG"
 all_args="$*"
 case "$all_args" in
 *'--no-session-persistence'*) stage=classify ;;
@@ -330,11 +330,11 @@ seed_heartbeat() { # <中身>
     refute_output --partial 'aaaaaaaa-0000-0000-0000-000000000001'
 }
 
-@test "SessionEnd hook が自分のセッションを積まないよう HARNESS_DISABLE を渡す" {
+@test "SessionEnd hook が自分のセッションを積まず、SessionStart の briefing も入らないよう HARNESS_DISABLE と HARNESS_UNATTENDED を渡す" {
     run weekly
     assert_success
     run cat "$ENV_LOG"
-    assert_output 'HARNESS_DISABLE=1'
+    assert_output 'HARNESS_DISABLE=1 HARNESS_UNATTENDED=1'
 }
 
 @test "前回の実行が積み残した自分のセッションも、次の実行で claude に渡る前に外す" {

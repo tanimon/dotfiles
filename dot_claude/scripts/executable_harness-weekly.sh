@@ -301,6 +301,8 @@ main() {
     LAST_SUCCESS=""
     trap cleanup EXIT
     export HARNESS_DISABLE=1
+    # SessionStart の briefing を無人の claude(抽出・選別・分類・評価)に注入させない(executable_harness-briefing.sh のヘッダ)
+    export HARNESS_UNATTENDED=1
 
     QUEUE="$HARNESS_DIR/queue.md"
     # run の日付。Loop PR の module の初期化(当日のブランチ・本文などのパス)と Weekly Rate Record の記録が同じ日付を使う

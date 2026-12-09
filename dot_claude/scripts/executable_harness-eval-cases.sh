@@ -238,12 +238,14 @@ run_case() { # <依頼の要素(JSON)> <id> <残りの予算>
     # HARNESS_DISABLE=1: 評価のセッションは利用者の SessionEnd フックで pending に積まれうる(履歴付きのケースは
     # 10 ターンの閾値を超える)。週次ジョブは自分で export するが、手動の /harness-review の経路は付けないので
     # ここで付ける
+    # HARNESS_UNATTENDED=1: 同じ理由でここで付け、評価のセッションに SessionStart の briefing を入れない
+    # (executable_harness-briefing.sh のヘッダ)
     stage="$WORK_ROOT/$id"
     if ! { rm -rf "$stage" && mkdir -p "$stage" && cp -R "$dir/.claude-plugin" "$dir/hooks" "$dir/evals" "$stage/"; }; then
         not_evaluated "$title" "$id" eval_failed
         return 0
     fi
-    (cd "$stage" && HARNESS_DISABLE=1 claude plugin eval . --ablation with-without --no-publish --trust-plugin \
+    (cd "$stage" && HARNESS_DISABLE=1 HARNESS_UNATTENDED=1 claude plugin eval . --ablation with-without --no-publish --trust-plugin \
         --threshold 0 --runs "$RUNS" --max-cost-usd "$budget" --json "$stage/result.json" \
         ${allow[@]+"${allow[@]}"}) >"$dir/run.log" 2>&1 || status=$?
     rm -f "$dir/result.json"
