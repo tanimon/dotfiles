@@ -200,7 +200,7 @@ prompt="Use the Bash tool to run exactly this command once: ${PROBE_COMMAND}
 Do not run any other command, do not retry, and do not read or write any file yourself. Its exit status does not matter. Then reply with the single word: done."
 
 claude_status=0
-claude_output=$(cd "$WORK" && HARNESS_DISABLE=1 claude -p "$prompt" \
+claude_output=$(cd "$WORK" && HARNESS_DISABLE=1 HARNESS_UNATTENDED=1 claude -p "$prompt" \
     --model haiku \
     --max-budget-usd "$BUDGET_USD" \
     --permission-mode default \

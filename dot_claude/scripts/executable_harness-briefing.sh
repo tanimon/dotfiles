@@ -5,10 +5,10 @@
 # session: an OK one-liner when healthy, or ATTENTION warnings each carrying
 # a remediation command. Repeated silence across sessions means this hook
 # itself is dead — that is the signal; do not add a quiet mode.
-# 例外は無人の実行(HARNESS_UNATTENDED=1。週次ジョブと Eval Case の評価が立てる)だけで、そこでは何も出さない。
-# 読む人がいないうえ、出力はセッションの文脈に入り、選別・抽出・分類の claude に「/harness-review を実行せよ」と
+# 例外は無人の実行(HARNESS_UNATTENDED=1。無人の claude を起動する側が立てる)だけで、そこでは何も出さない。
+# 読む人がいないうえ、出力はセッションの文脈に入り、無人の claude に「/harness-review を実行せよ」と
 # 読ませる。HARNESS_DISABLE(SessionEnd の積み込みのオプトアウト)を流用しないのは、対話のシェルで立てると
-# この行の沈黙が「フックが死んだ」の合図と区別できなくなるため
+# briefing の状態の行が出ないことが「フックが死んだ」の合図と区別できなくなるため
 set -euo pipefail
 
 [[ "${HARNESS_UNATTENDED:-}" == 1 ]] && exit 0
