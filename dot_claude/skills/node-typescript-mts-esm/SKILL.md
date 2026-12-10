@@ -51,14 +51,6 @@ node --experimental-strip-types script.mts
 
 No code changes needed — only the file extension matters.
 
-### When to use each extension
-
-| Extension | Module system | Use when |
-|-----------|--------------|----------|
-| `.ts`     | Ambiguous (needs package.json) | Project has `"type": "module"` in package.json |
-| `.mts`    | Always ESM | Standalone scripts, no package.json control |
-| `.cts`    | Always CJS | CommonJS-only contexts |
-
 ## Verification
 Run the script and confirm no `MODULE_TYPELESS_PACKAGE_JSON` warning on stderr:
 
@@ -77,9 +69,6 @@ executable_hook.mts → ~/.claude/scripts/hook.mts  # clean execution
 ```
 
 ## Notes
-- `.mts` is supported by `--experimental-strip-types` since the same Node.js
-  versions that support `.ts` (v22.6.0+)
-- TypeScript itself treats `.mts` as ESM in `tsc` compilation as well
 - If running via a wrapper that copies to `/tmp`, preserve the `.mts` extension
   in the cached copy — Node.js uses the extension, not file content, to determine
   module type
