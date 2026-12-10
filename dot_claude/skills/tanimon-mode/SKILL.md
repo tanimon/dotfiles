@@ -1,6 +1,6 @@
 ---
 name: tanimon-mode
-description: tanimon の作業スタイルで進める。推奨付きで判断を求め、一任されたレビュー指摘は聞かずに直し、個人リポジトリでは PR まで進め、skill は pstack を軸に選ぶ。`/tanimon-mode` と打ったとき、または tanimon のやり方で進めてと頼まれたときに使う。
+description: tanimon の作業スタイルで進める。推奨付きで判断を求め、一任されたレビュー指摘は聞かずに直し、個人リポジトリでは PR まで進め、skill は pstack を軸に選ぶ。`/tanimon-mode` と打ったときだけ動く。
 disable-model-invocation: true
 ---
 
