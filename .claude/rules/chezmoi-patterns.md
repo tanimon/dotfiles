@@ -49,7 +49,7 @@ When adding or modifying managed files, choose the right chezmoi pattern:
 
 - `*.txt` at root level does NOT match nested paths like `.config/gh/extensions.txt`
 - Use `**/*.txt` for recursive matching
-- Always verify with `chezmoi managed | grep <pattern>` after adding entries
+- Always verify with `chezmoi managed --source "$(pwd)" | grep <pattern>` after adding entries(`--source` が無いと worktree からは main の source を見る)
 - New repo-only files (docs, scripts, CI) must be added to `.chezmoiignore`
 
 ## Declarative Sync Pattern

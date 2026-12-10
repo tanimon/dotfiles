@@ -38,8 +38,8 @@ slash command extracts learnings from the current session and pending transcript
 overdue >7 days) runs `harness-doctor.sh`, triages the queue against existing rules, and
 opens one PR per run; humans review and merge — no auto-apply. Runtime state in
 `~/.claude/harness/` is chezmoi-ignored; only rule changes are version-controlled. All
-monitoring is deterministic shell — the briefing prints a status block every interactive
-session (none when `HARNESS_UNATTENDED=1`), so silence there signals a dead hook. Design:
+monitoring is deterministic shell — the briefing prints a status block every session
+except unattended runs (`HARNESS_UNATTENDED=1`), so silence elsewhere signals a dead hook. Design:
 `docs/superpowers/specs/2026-07-06-harness-engineering-rebuild-design.md`.
 人の起動に頼らないよう、抽出と選別(採用があれば draft PR まで)は launchd の週次ジョブでも回る(ADR 0012。plist は `private_Library/LaunchAgents/local.dotfiles.harness-weekly.plist.tmpl`、入口は `dot_claude/scripts/executable_harness-weekly.sh`)。入口スクリプトは nono の内側から書けるので、nono はスクリプトの中ではなく plist で掛ける。起動方法・heartbeat・lock・予算は `.claude/rules/harness-weekly.md`。
 ループの PR は Guarded Path(Evaluator と改善ループ自身。ADR 0011)を変えられない: ブランチ名が `harness/review-` で始まる PR(ループが PR を作る手順がこの名前を指定し、人の PR は使わない)が `scripts/guarded-paths.txt` のパスに触れると、`just check-guarded-paths` が CI で落とす。判定の詳細と残存リスクは `scripts/check-guarded-paths.sh` のヘッダ。

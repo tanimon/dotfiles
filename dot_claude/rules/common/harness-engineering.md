@@ -52,9 +52,9 @@ Bad rules:
 
 ## Operating the Harness Loop
 
-- The SessionStart briefing prints one status block every interactive session (none
-  when `HARNESS_UNATTENDED=1`). Silence across interactive sessions means the briefing
-  hook itself is dead — investigate immediately.
+- The SessionStart briefing prints one status block every session, except unattended
+  runs (`HARNESS_UNATTENDED=1`, set by whatever launches them). Silence across other
+  sessions means the briefing hook itself is dead — investigate immediately.
 - A warning that stays for weeks is itself a harness bug: queue it.
 - Diagnostics: `bash ~/.claude/scripts/harness-doctor.sh`.
 - All monitoring is deterministic shell. LLM judgment runs inside /harness-reflect
