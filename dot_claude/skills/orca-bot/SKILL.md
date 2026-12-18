@@ -46,7 +46,7 @@ owner と話して次を決め、1 つの設計案として見せる。owner の
   最初の段落が `orca bot list` に bot の説明として出る。`## Never` は残す(公式の方針「まず報告し、変える前に聞く」)。
 - **skill の案**(`skills/<name>/SKILL.md`)。手順はここに置き、automation の prompt は「いつ・何を」だけにする。フロントマターは `name` と `description`。本文は短いチェックリストと、報告の形を決める `## Report` 節(テンプレートの skill がこの形。公式の規則ではない)。
 - **automation の案。** prompt は bot の一人称で owner を "my owner" と呼び、skill を名指しする(例: 「Review it with the pr-review-checklist skill and post the findings here, with file and line. Don't comment on GitHub unless my owner said I can.」)。報告することが無いときは黙らせる(テンプレートの傾向)。event を使うなら、その source のコネクタを owner が画面で bot に足す必要がある。
-- **権限モード。** 他人が依頼できる bot、外部のメール・issue・メッセージを読む bot は **Ask for approval**(公式)。Orca の既定は Full access。
+- **権限モード。** 他人が依頼できる bot、外部のメール・issue・メッセージを読む bot は **Ask for approval**(公式)。Orca の既定は Full access。Ask for approval の bot は `orca` の呼び出しで承認待ちになり、承認されるまで run が進まない(bot は `"${ORCA_CLI_COMMAND:-orca}"` の形で呼ぶので、Claude Code が事前に検査できず承認を求める)。schedule や event で無人で走らせるなら、止まった run を誰が承認するかを owner と決める。
 - **ツール。** 要るのは必要なコネクタと MCP だけ。Google は要らなければ切る(公式)。
 
 ## 3. owner に画面で作ってもらう
