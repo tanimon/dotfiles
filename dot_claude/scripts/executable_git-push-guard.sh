@@ -146,6 +146,10 @@ unset word length danger_long_prefixes danger_remote_keys_re danger_include_re d
 # 字面の床の「push の呼び出し」。git-core の dashed binary(`…/git-core/git-push`)と `send-pack` も、
 # token の判定と同じく床で見る。
 DANGER_TEXT_RE='(^|[^[:alnum:]_-])(git[[:space:]].*push|git-push|git[[:space:]-]+send-pack)'
+# コマンドの語を読めない segment で、push の呼び出しになりうる token の形(classify_segment の command_word_unreadable)。
+# push / send-pack(`git-` 付きも)を語として含むものだけを数える。heredoc 本文の JS / Python の `found.push(` や
+# `review_to_push` は push の呼び出しにならない。`,` と `$` は語の境界なので、`{git,push,…}` と `$G push$E …` は数える。
+PUSH_WORD_RE='(^|[^A-Za-z0-9_.])(git-)?(push|send-pack)([^A-Za-z0-9_(]|$)'
 # 床は 1 行ごとに見る。heredoc の PR 本文では、別々の行にある「git push の手順」と「+12 行」を
 # 組み合わせて ask にしないようにする。
 # 行の分割と、引用符・backslash・行継続の正規化は lib の shell_reader_text_floor_matches が行う
@@ -466,11 +470,10 @@ classify_segment() {
     fi
     if [[ $command_word_unreadable -eq 1 ]]; then
         for marked_token in "${tokens[@]}"; do
-            case "$marked_token" in *push*)
+            if [[ "$marked_token" =~ $PUSH_WORD_RE ]]; then
                 NEEDS_ASK=1
                 break
-                ;;
-            esac
+            fi
         done
     fi
 

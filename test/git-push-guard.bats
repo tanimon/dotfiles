@@ -1022,6 +1022,44 @@ EOF"
     assert_output ''
 }
 
+# コマンドの語を読めない segment では、push を語として含む token だけを数える。heredoc 本文の JS / Python の
+# `.push(` や `review_to_push` は push の呼び出しにならない。
+@test "an identifier containing push next to an unreadable command word produces no decision" {
+    local command
+    for command in \
+        "python3 - <<'EOF'
+print('\${x}' + found.push)
+EOF" \
+        "python3 - <<'EOF'
+print('\${x}' + found.push({ url: response.url(), text }))
+EOF" \
+        "python3 - <<'EOF'
+print('\${x}' + data.waits.review_to_push.count)
+EOF" \
+        '$G log --grep=pushed'; do
+        run hook "$command"
+        assert_success
+        assert_output ''
+    done
+}
+
+@test "push as a word next to an unreadable command word still asks" {
+    local command
+    for command in \
+        '$G push$E origin main --force' \
+        '$G push origin main' \
+        '$SH -c "git push --force"' \
+        '$X git-push origin main --force' \
+        '$G send-pack origin main' \
+        '{git,push,origin,main,--force}' \
+        'env {git,push,origin,main,--force}' \
+        '/usr/bin/gi? push origin main --force'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output")" ask
+    done
+}
+
 @test "a substitution elsewhere before a plain push produces no decision" {
     run hook 'git commit -m "$(date)" && git push origin x'
     assert_success
