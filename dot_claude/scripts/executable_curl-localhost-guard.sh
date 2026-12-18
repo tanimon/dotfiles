@@ -10,15 +10,20 @@
 # (`curl -sS -H … URL`)に来るので `Bash(curl http://localhost:*)` では届かない。
 # そこで git-push-guard.sh と同じくコマンド文字列全体を読む。
 #
+# egress の境界(nono のプロキシか、Claude Code の Bash サンドボックスのプロキシ)が強制されているときは、
+# ループバック以外の宛先でも、http(s) への GET だけを送る curl は止めない。宛先のホストは境界が縛り、
+# 本文・認証・メソッド・プロキシを変える flag が無いことをこのフックが読む(ADR 0026。境界の判定は egress_enforced)。
+#
 # Decision contract (docs: PreToolUse hookSpecificOutput):
-#   ask         — curl を実行しうる token があり、宛先がループバックだけだと示せないとき
-#                 (読み切れない綴り・curlrc・未知の flag やパイプ先・ループバック以外の宛先)、
+#   ask         — curl を実行しうる token があり、宛先がループバックだけだと示せず、egress の境界の内側で
+#                 送る GET だとも示せないとき(読み切れない綴り・curlrc・未知の flag やパイプ先・
+#                 境界が無いときのループバック以外の宛先)、
 #                 または reader が 1 token に飲み込んだ curl が字面の床に一致したとき
 #   deny        — ask の理由が最初の heredoc 演算子より後ろ(本文の行か、本文の後ろのコマンド)にだけあるとき。
 #                 本文をファイルに書く形への書き直しを求める(承認しても本文と実際のコマンドを読み分けられないため)
 #   (no output) — curl を実行しうる token が無く字面の床にも一致しないか、すべての segment が
-#                 ループバック宛だけの curl か INERT_COMMANDS(`echo curl`・`grep -rn curl …` も含む)。
-#                 classifier が判定する
+#                 ループバック宛だけの curl か、境界の内側で GET だけを送る curl か、
+#                 INERT_COMMANDS(`echo curl`・`grep -rn curl …` も含む)。classifier が判定する
 #   このフックは allow を返さない。
 #
 # フックが死ぬ(未配置・クラッシュ)と curl は classifier の判定だけになる(git-push-guard と同じ向き)。
@@ -66,7 +71,7 @@ command_guard_start --name curl-localhost-guard --verb "$COMMAND_GUARD_VERB" --o
     --require 'shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_segment_follows shell_reader_text_floor_matches'
 # command_guard_start から戻った時点で、COMMAND(.tool_input.command。動詞に一致する)と jq が使える。
 
-ASK_REASON='curl-localhost-guard: 宛先がループバック(localhost / 127.0.0.0/8 / [::1])だけだと確認できないため、承認が必要です。無人の実行(claude -p)では承認する人がいないため、この確認は拒否として返り、この curl は実行されません。'
+ASK_REASON='curl-localhost-guard: 宛先がループバック(localhost / 127.0.0.0/8 / [::1])だけだとも、egress の境界の内側で送る GET だけだとも確認できないため、承認が必要です。無人の実行(claude -p)では承認する人がいないため、この確認は拒否として返り、この curl は実行されません。'
 # shellcheck disable=SC2016 # 理由の文のバッククォートは文字
 HEREDOC_REASON='curl-localhost-guard: 書き直しを求めます(このコマンドを禁じる方針ではありません)。確認が要る理由が heredoc(`<<`)の本文か、その後ろにだけあります。このフックは heredoc の本文がどこで終わるかを読めないので、本文を Write ツールでファイルに書き、そのファイルを渡す形にしてください(`python3 <file>`、`git commit -F <file>`、`gh pr create --body-file <file>`)。heredoc の後ろに続けていたコマンドは別の呼び出しにします。'
 
@@ -184,18 +189,32 @@ glob_token_is_loopback_safe() {
 
 # Flags that take no value. Short flags may be bundled (`-fsSL`), so the bundle
 # is checked letter by letter against SAFE_SHORT_FLAGS.
-# `--location` and `--location-trusted` are deliberately absent: a 3xx from the
-# loopback listener sends curl itself to wherever the redirect points, so they
-# break the one thing this hook checks. `--location-trusted` forwards the
-# credentials too. `--disable` is absent as well — it suppresses the curlrc,
-# but the hook already bails when a curlrc exists, and listing it here would
-# read as if spelling it were the defence.
+# `--location-trusted` is deliberately absent: it forwards the credentials to
+# wherever the redirect points. `--disable` is absent as well — it suppresses the
+# curlrc, but the hook already bails when a curlrc exists, and listing it here
+# would read as if spelling it were the defence.
 SAFE_LONG_FLAGS='--silent --show-error --verbose --include --head --insecure --fail --fail-with-body --fail-early --globoff --compressed --no-buffer --ipv4 --ipv6 --progress-bar --no-progress-meter --http1.1 --http2 --path-as-is --raw --tcp-nodelay --no-keepalive --remote-name --create-dirs --get'
 SAFE_SHORT_FLAGS='sSvIikfgN46O#'
+
+# `-L` / `--location` は egress の境界の内側でだけ通す(classify_curl はこれを見たら境界を求める)。
+# ループバックのリスナーが 3xx を返せば curl 自身がリダイレクト先へ接続するので、境界が無ければ
+# 「宛先がすべてループバック」という検査を正面から破る。境界があれば、リダイレクト先も境界が縛る。
+REMOTE_ONLY_LONG_FLAGS='--location'
+REMOTE_ONLY_SHORT_FLAGS='L'
 
 # Flags whose value is the next token and is not a URL.
 SAFE_VALUE_LONG_FLAGS='--request --header --data --data-raw --data-binary --data-urlencode --json --output --write-out --max-time --connect-timeout --retry --retry-delay --retry-max-time --user-agent --referer --cookie --cookie-jar --range --max-filesize --dump-header --form-string --oauth2-bearer --user --aws-sigv4 --http-version'
 SAFE_VALUE_SHORT_FLAGS='XHdomwAebcr'
+
+# ループバック以外の宛先を GET だけと読むときに、上の許可リストからさらに外す flag(ADR 0026)。
+# 本文(--data* / --json / --form* / --upload-file)、認証(--user / --cookie / --oauth2-bearer / --aws-sigv4)、
+# ヘッダ、メソッド、宛先の振り替え(--proxy / --resolve / --connect-to / --unix-socket / --config / --next)、
+# クエリの追加を運ぶ flag。curl は長オプションの省略形を受け付けないので、名前の前方一致で族ごと外す。
+# 前方一致なので `--user-agent` と `--cookie-jar` も外れる。短い綴りは長い名前で照合するので、
+# 同じ flag の `-A` / `-c` も外す(長い綴りと短い綴りで判定を変えない)。
+# 許可リストに無い flag(`--netrc` / `--variable` / `--socks5` / `--cert` など)は、この一覧に関係なく ask になる。
+REMOTE_DISQUALIFYING_LONG_PREFIXES='--data --form --upload-file --user --cookie --header --request --oauth2-bearer --json --proxy --config --aws-sigv4 --url-query --next --resolve --connect-to --unix-socket'
+REMOTE_DISQUALIFYING_SHORT_FLAGS='dFTubHXxKAc'
 
 in_list() {
     local needle=$1 list=$2 item
@@ -220,24 +239,39 @@ value_reads_local_input() {
     return 1
 }
 
+# 長い名前の flag(`--flag`、`=` より前)が REMOTE_DISQUALIFYING_LONG_PREFIXES のどれかで始まれば 0。
+remote_disqualifies_long() {
+    local prefix
+    for prefix in $REMOTE_DISQUALIFYING_LONG_PREFIXES; do
+        [[ "$1" == "$prefix"* ]] && return 0
+    done
+    return 1
+}
+
 # Every token of a bundled short flag must be a known no-value short flag; a
 # bundle whose LAST letter takes a value (`-sSo out.json`) is also accepted.
 # 途中の文字が値を取る flag なら、残りがその値になる(curl と同じ読み。`-XPOST`、`-sSHAccept: x`)。
+# flag として読んだ文字(値の部分を除く)を SHORT_BUNDLE_LETTERS に残す。classify_curl が境界の要否と
+# GET だけかを文字ごとに見るため。
 # Returns 0 = no value consumed, 1 = value token consumed, 2 = unrecognized.
+SHORT_BUNDLE_LETTERS=''
 classify_short_bundle() {
-    local bundle=${1#-} index letter last
+    local bundle=${1#-} index letter last no_value=$SAFE_SHORT_FLAGS$REMOTE_ONLY_SHORT_FLAGS
+    SHORT_BUNDLE_LETTERS=''
     [[ -z "$bundle" ]] && return 2
     last=${bundle: -1}
     for ((index = 0; index < ${#bundle} - 1; index++)); do
         letter=${bundle:index:1}
-        [[ "$SAFE_SHORT_FLAGS" == *"$letter"* ]] && continue
+        SHORT_BUNDLE_LETTERS+=$letter
+        [[ "$no_value" == *"$letter"* ]] && continue
         if [[ "$SAFE_VALUE_SHORT_FLAGS" == *"$letter"* ]]; then
             value_reads_local_input "-$letter" "${bundle:index+1}" && return 2
             return 0
         fi
         return 2
     done
-    if [[ "$SAFE_SHORT_FLAGS" == *"$last"* ]]; then
+    SHORT_BUNDLE_LETTERS+=$last
+    if [[ "$no_value" == *"$last"* ]]; then
         return 0
     elif [[ "$SAFE_VALUE_SHORT_FLAGS" == *"$last"* ]]; then
         return 1
@@ -245,14 +279,64 @@ classify_short_bundle() {
     return 2
 }
 
+# --- egress の境界 -----------------------------------------------------------
+
+# ループバック以外の宛先に GET を送る curl を無出力にしてよいか(ADR 0026)。宛先のホストを縛るのは
+# egress の境界で、このフックは境界が強制されていることだけを確かめる:
+# - nono の内側(INSIDE_NONO_SANDBOX が空でない)。nono のプロキシが allow_domain の外への接続を拒む。
+# - Claude Code の Bash サンドボックスが有効(~/.claude/settings.json の sandbox.enabled が true)で、
+#   この呼び出しが dangerouslyDisableSandbox: true を付けていない。サンドボックスのプロキシが
+#   allowedDomains の外への接続を止める。
+# どちらかを読めない(設定ファイルが無い・JSON でない、stdin の値が真偽値でない)ときは境界が無いとみなす。
+# project / local / managed の設定と CLI の --settings が sandbox.enabled を上書きする経路は読まない(ADR 0026 の残存)。
+# jq を 2 回起動するので、ループバック以外の宛先を見たときにだけ 1 回評価して EGRESS_ENFORCED に残す。
+EGRESS_ENFORCED=''
+egress_enforced() {
+    if [[ -z "$EGRESS_ENFORCED" ]]; then
+        EGRESS_ENFORCED=0
+        if [[ -n "${INSIDE_NONO_SANDBOX:-}" ]]; then
+            EGRESS_ENFORCED=1
+        elif [[ -n "${HOME:-}" && -f "$HOME/.claude/settings.json" ]] &&
+            [[ "$(jq -r '.sandbox.enabled == true' "$HOME/.claude/settings.json" 2>/dev/null)" == true ]] &&
+            [[ "$(printf '%s' "$COMMAND_GUARD_STDIN" | jq -r '.tool_input.dangerouslyDisableSandbox // false | tostring' 2>/dev/null)" == false ]]; then
+            EGRESS_ENFORCED=1
+        fi
+    fi
+    [[ $EGRESS_ENFORCED -eq 1 ]]
+}
+
+# http / https の scheme を明示した、ホストを問わない URL か。境界の内側の GET として読める形だけを通す。
+# scheme の省略は拒む: curl は `ftp.` / `dict.` / `ldap.` などで始まるホストに別のプロトコルを推測する。
+# userinfo(`https://user:pw@host/`)は認証を運ぶ。ブレースとブラケットは curl 自身の URL glob で、
+# 1 つの URL が多数のリクエストになる(ループバックの `[::1]` の形は is_loopback_url が先に受け持つ)。
+# 空白と制御文字は URL の一部ではない。
+is_plain_web_url() {
+    local url=$1 authority
+    case "$url" in
+    *'{'* | *'}'* | *'['* | *']'* | *[[:space:][:cntrl:]]*) return 1 ;;
+    http://*) url=${url#http://} ;;
+    https://*) url=${url#https://} ;;
+    *) return 1 ;;
+    esac
+    authority=${url%%/*}
+    authority=${authority%%\?*}
+    authority=${authority%%#*}
+    [[ -n "$authority" ]] || return 1
+    case "$authority" in *@*) return 1 ;; esac
+    return 0
+}
+
 # $@ = the tokens of one segment, starting at the `curl` binary.
-# Returns 0 when every target is loopback and every flag is recognized.
+# Returns 0 when every flag is recognized and every target is loopback, or when
+# egress is enforced and the request is a GET (ADR 0026):
+# ループバック以外の http(s) の宛先か `-L` を見たら remote を立て、REMOTE_DISQUALIFYING_* の flag を見たら
+# get_only を下ろす。remote が立ったら、境界が強制されていて get_only のままのときだけ 0。
 classify_curl() {
     local tokens=("$@")
     # 関数を token ごとに呼ぶので、位置引数を空にする(shell_reader_each_segment のコメントを参照)。
     set --
     local count=${#tokens[@]}
-    local index=1 token value urls=0 rc
+    local index=1 token value urls=0 rc remote=0 get_only=1 letters
 
     # 情報を出すだけの綴りは、ほかに引数が無ければ通信しない(`curl --version | head -1`)。
     if [[ $count -eq 2 ]]; then
@@ -296,12 +380,18 @@ classify_curl() {
         --url)
             value=${tokens[$((index + 1))]:-}
             [[ -z "$value" ]] && return 1
-            is_loopback_url "$value" || return 1
+            if ! is_loopback_url "$value"; then
+                is_plain_web_url "$value" || return 1
+                remote=1
+            fi
             urls=$((urls + 1))
             index=$((index + 2))
             ;;
         --url=*)
-            is_loopback_url "${token#--url=}" || return 1
+            if ! is_loopback_url "${token#--url=}"; then
+                is_plain_web_url "${token#--url=}" || return 1
+                remote=1
+            fi
             urls=$((urls + 1))
             index=$((index + 1))
             ;;
@@ -309,15 +399,20 @@ classify_curl() {
             in_list "${token%%=*}" "$SAFE_VALUE_LONG_FLAGS" || return 1
             # `-d @file` / `--data=@file` reads a local file into the body.
             value_reads_local_input "${token%%=*}" "${token#*=}" && return 1
+            remote_disqualifies_long "${token%%=*}" && get_only=0
             index=$((index + 1))
             ;;
         --*)
             if in_list "$token" "$SAFE_LONG_FLAGS"; then
                 index=$((index + 1))
+            elif in_list "$token" "$REMOTE_ONLY_LONG_FLAGS"; then
+                remote=1
+                index=$((index + 1))
             elif in_list "$token" "$SAFE_VALUE_LONG_FLAGS"; then
                 value=${tokens[$((index + 1))]:-}
                 [[ -z "$value" ]] && return 1
                 value_reads_local_input "$token" "$value" && return 1
+                remote_disqualifies_long "$token" && get_only=0
                 index=$((index + 2))
             else
                 # --proxy, --resolve, --connect-to, --next, --config,
@@ -334,6 +429,9 @@ classify_curl() {
             classify_short_bundle "$token"
             rc=$?
             set -e
+            letters=$SHORT_BUNDLE_LETTERS
+            [[ "$letters" == *["$REMOTE_ONLY_SHORT_FLAGS"]* ]] && remote=1
+            [[ "$letters" == *["$REMOTE_DISQUALIFYING_SHORT_FLAGS"]* ]] && get_only=0
             case $rc in
             0) index=$((index + 1)) ;;
             1)
@@ -346,15 +444,20 @@ classify_curl() {
             esac
             ;;
         *)
-            is_loopback_url "$token" || return 1
+            if ! is_loopback_url "$token"; then
+                is_plain_web_url "$token" || return 1
+                remote=1
+            fi
             urls=$((urls + 1))
             index=$((index + 1))
             ;;
         esac
     done
 
-    # URL が無い curl(`curl --version`、素の `curl`)は、宛先がループバックだと示せないので ask にする。
-    [[ $urls -gt 0 ]]
+    # URL が無い curl(`curl -s`、素の `curl`)は、宛先がループバックだと示せないので ask にする。
+    [[ $urls -gt 0 ]] || return 1
+    [[ $remote -eq 0 ]] && return 0
+    [[ $get_only -eq 1 ]] && egress_enforced
 }
 
 # Commands allowed to sit beside curl in a pipeline or a compound command.
@@ -572,7 +675,8 @@ if [[ $CURL_PRESENT -eq 1 ]]; then
         [[ $CURL_BEFORE_HEREDOC -eq 1 && $SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC -eq 1 ]] && ASK_OUTSIDE_HEREDOC=1
     fi
 
-    # すべての segment がループバック宛の curl か INERT_COMMANDS なら無出力(classifier が判定する)。
+    # すべての segment がループバック宛の curl か、境界の内側で GET だけを送る curl か、INERT_COMMANDS なら
+    # 無出力(classifier が判定する)。
     # curl がコマンドの位置に無くても、すべての segment が INERT_COMMANDS なら curl は実行されない
     # (`grep -rn curl dot_claude/`、`echo curl`)ので無出力にする。`xargs curl` や `find … -exec curl` は
     # xargs / find が INERT_COMMANDS に無いので、classify_segment が 1 を返して ask になる。
