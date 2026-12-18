@@ -31,12 +31,14 @@ paths:
 - **token と segment についての事実は、segment の中の位置で問い合わせる。** 述語は each_segment の callback の中で
   呼び、座標は callback が受け取った segment の中の index だけで、コマンド全体での index は interface に出さない。どちらの述語も終了コードで答え(fork しない)、
   複数の種類を渡すとどれか 1 つで真になる。知らない種類には 2 を返す。
-  - `shell_reader_token_has_mark <index> brace|glob|operator…` — token 1 つに印があるか。`brace` はブレース展開を
+  - `shell_reader_token_has_mark <index> brace|glob|operator|expansion…` — token 1 つに印があるか。`brace` はブレース展開を
     始めうる `{`(後ろが空白でないもの)の直後の token、`glob` は引用符の外の `*` / `?` / `[` を含む token、
     `operator` は引用符の外の redirect 演算子の token。引用された `">"` や `\>` は引数なのに演算子と同じ字面の
     token になるので、redirect の対象を読み飛ばす側(curl-guard)は `operator` を見る — 字面で読むと
     `curl http://localhost/ ">" https://evil.example/x` の 2 つ目の URL を redirect の対象として読み飛ばし、
-    無出力になっていた。印は token の index を添字にした疎な配列で、全件を走査せずに添字で引くので、
+    無出力になっていた。`expansion` は単引用符の外の `$` かバッククォートを含む token(`$'…'` / `$"…"` / `$$` /
+    二重引用符の中の `\$` も含む。reader の字面が bash の語と食い違うため)で、curl-guard が書き直しを求める変数の
+    引数を見分けるのに使う。単引用符の中の `$` は文字なので付けない。印は token の index を添字にした疎な配列で、全件を走査せずに添字で引くので、
     segment の token ごとに引いても 8 KB の上限では二乗にならない(印の全件を走査する形では、`{{{{…` の 8 KB で 8 秒かかって
     フックの timeout を越えた。`test/shell-reader.bats` が CPU 時間で固定している)。
   - `shell_reader_segment_follows heredoc|substitution…` — 今の segment が、最初の heredoc 演算子(引用符の外の

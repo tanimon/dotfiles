@@ -23,10 +23,14 @@ _shell_reader_flush() {
         if [[ $current_glob -eq 1 ]]; then
             _SHELL_READER_GLOB_MARKS[${#SHELL_READER_TOKENS[@]}]=1
         fi
+        if [[ $current_expansion -eq 1 ]]; then
+            _SHELL_READER_EXPANSION_MARKS[${#SHELL_READER_TOKENS[@]}]=1
+        fi
         SHELL_READER_TOKENS+=("$current")
         current=''
         started=0
         current_glob=0
+        current_expansion=0
     fi
     current_quoted=0
 }
@@ -68,6 +72,7 @@ shell_reader_read() {
     _SHELL_READER_BRACE_MARKS=()
     _SHELL_READER_GLOB_MARKS=()
     _SHELL_READER_OPERATOR_MARKS=()
+    _SHELL_READER_EXPANSION_MARKS=()
     # 最初の heredoc 演算子と、最初の引用符の外の `$(` の位置。無ければ -1。
     _SHELL_READER_FIRST_HEREDOC=-1
     _SHELL_READER_FIRST_SUBSTITUTION=-1
@@ -92,7 +97,8 @@ shell_reader_read() {
 
     # current_quoted: 今の語に引用符か backslash が含まれる。`"2">x` / `\2>x` の 2 は fd ではなく
     # 引数(bash・zsh で実測)なので、fd の数字として読むのは引用されていない数字だけにする。
-    local index character quote='' ansi_c=0 current='' started=0 current_glob=0 current_quoted=0 operator process_substitution
+    # current_expansion: 今の語に単引用符の外の `$` かバッククォートがある(shell_reader_token_has_mark の expansion)。
+    local index character quote='' ansi_c=0 current='' started=0 current_glob=0 current_quoted=0 current_expansion=0 operator process_substitution
     # after_dollar: 直前に読んだのが引用符の外の単独の `$`(`$$` と `$'` を除く)。次の `(` が置換を開く。
     # bash も zsh も行継続を語の読み取りより先に消すので(`$\⏎(…)` も置換)、行継続ではこの状態を保つ。
     local after_dollar=0 previous_dollar
@@ -142,6 +148,7 @@ shell_reader_read() {
                 quote=''
                 ansi_c=0
             else
+                [[ "$quote" == '"' && ("$character" == '$' || "$character" == '`') ]] && current_expansion=1
                 current+=$character
                 started=1
             fi
@@ -188,6 +195,7 @@ shell_reader_read() {
             started=1
             ;;
         '$')
+            current_expansion=1
             # `$$` は PID の parameter で、2 つ目の `$` は後ろの `'` の接頭辞ではない(`$$'\'` の
             # `'\'` は普通の引用符)。そこで 2 つまとめて文字として読む。`\$'` は引用符の外の
             # `\\)` の分岐が `$` を消費するのでここに来ない。
@@ -307,6 +315,7 @@ shell_reader_read() {
             SHELL_READER_TOKENS+=("$operator")
             ;;
         *)
+            [[ "$character" == '`' ]] && current_expansion=1
             current+=$character
             started=1
             ;;
@@ -359,6 +368,9 @@ shell_reader_each_segment() {
 #             ここでしか分からない(`/usr/bin/curl*` が curl を作る)
 #   operator  引用符の外の redirect 演算子の token。引用された `">"` や `\>` は引数なので付けない — token の字面
 #             だけでは演算子と区別できないので、redirect として読み飛ばす側はここを見る
+#   expansion 単引用符の外(引用符の外か二重引用符の中)の `$` かバッククォートを含む token。`$'…'` と `$"…"` の
+#             `$`、`$$`、二重引用符の中の `\$` も含める(reader は `$'…'` のエスケープを解かず、`"\$"` の backslash を
+#             残すので、どれも token の字面が bash の語と食い違う)。単引用符の中の `$` は文字なので付けない
 # 知らない種類を渡したら 2 を返す(呼び出し側の誤り。偽と同じく印が無い側に倒れるので stderr に出す)。
 shell_reader_token_has_mark() {
     local position=$((_SHELL_READER_SEGMENT_START + $1)) kind
@@ -368,6 +380,7 @@ shell_reader_token_has_mark() {
         brace) [[ -n "${_SHELL_READER_BRACE_MARKS[$position]:-}" ]] && return 0 ;;
         glob) [[ -n "${_SHELL_READER_GLOB_MARKS[$position]:-}" ]] && return 0 ;;
         operator) [[ -n "${_SHELL_READER_OPERATOR_MARKS[$position]:-}" ]] && return 0 ;;
+        expansion) [[ -n "${_SHELL_READER_EXPANSION_MARKS[$position]:-}" ]] && return 0 ;;
         *)
             printf 'shell_reader_token_has_mark: 知らない種類: %s\n' "$kind" >&2
             return 2
