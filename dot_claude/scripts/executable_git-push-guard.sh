@@ -160,6 +160,8 @@ PUSH_WORD_RE='(^|[^A-Za-z0-9_.])(git-)?(push|send-pack)([^A-Za-z0-9_(]|$)'
 shell_reader_read "$COMMAND"
 
 DANGER_TOKEN=""
+# コマンドの位置の push の segment で最初に見つけた、変数かコマンド置換を含む token(classify_from)。
+VARIABLE_TOKEN=""
 NEEDS_ASK=0
 
 # `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_PARAMETERS` などの環境変数は `-c` と同じ
@@ -219,6 +221,23 @@ segment_has_expansion_mark() {
         position=$((position + 1))
     done
     return 1
+}
+
+# 現在の segment の $1 番目の token(値は $2)が redirect の対象で、`$NAME` / `${NAME}` の形の変数しか含まないか。
+# 対象は git の引数にならない(bash は空白で割らず、zsh の multios も別のファイルに書くだけ)ので、引数を運べない。
+# `$` だけの対象とバッククォートは数える: 引用符の外の `> $(mktemp) --force` は reader が `(` で segment を切り、
+# 対象の token が `$` だけになって、後ろの引数が別の segment に移る。演算子は reader の印で見る(引用された `">"` は
+# 引数)。対象を取るのは末尾が `<` `>` `|` `&` の演算子だけで、`2>&1` や `>&-` はそれだけで完結している。
+redirect_target_is_plain_variable() {
+    local position=$1 rest=$2
+    [[ $position -gt 0 ]] || return 1
+    shell_reader_token_has_mark $((position - 1)) operator || return 1
+    case "${tokens[$((position - 1))]}" in *[\<\>\|\&]) ;; *) return 1 ;; esac
+    case "$rest" in *'`'*) return 1 ;; esac
+    while [[ "$rest" =~ \$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*) ]]; do
+        rest=${rest/"${BASH_REMATCH[0]}"/}
+    done
+    [[ "$rest" != *'$'* ]]
 }
 
 # $1(`-c` の値)が、語彙の設定のどれかに言及するか(広い段階。定義は DANGER_CONFIG_BROAD_TOKEN_RE)。
@@ -318,7 +337,7 @@ classify_from() {
     fi
     [[ "$subcommand" == "push" ]] || return 0
 
-    local expansion=0 raw_argument after_comment=0 commented_danger=0 danger_before
+    local expansion=0 variable_argument=0 raw_argument after_comment=0 commented_danger=0 danger_before
     # ブレース展開とパス名展開は `--force` や `+main` を token に現さずに作れる
     # (`git push origin {main,--force}`、cwd に `-f` を置いた `git push origin main -?`)。
     # strict=0 でも同じ理由で ask にする(`expansion` は両方の分岐で ask になる)。
@@ -328,7 +347,9 @@ classify_from() {
         # strict=0 用: push の引数に `$` かバッククォートがあるか。末尾の 1 つだけは除く —
         # `` x=`git push origin main` `` の `` main` `` は、git を包む置換を閉じるだけのもの。
         raw_argument=${tokens[$argument]%\`}
-        case "$raw_argument" in *'$'* | *'`'*) expansion=1 ;; esac
+        case "$raw_argument" in
+        *'$'* | *'`'*) redirect_target_is_plain_variable "$argument" "$raw_argument" || variable_argument=1 ;;
+        esac
         strip_backticks "${tokens[$argument]}"
         token=$STRIPPED
         # 語頭の `#` から行末まではコメント(reader はコメントを知らない)。その後ろの危険な綴りは
@@ -384,19 +405,36 @@ classify_from() {
         # オプションか引数を付けた前置詞(`nice -n 0` / `timeout 60` / `sudo -n`)の後ろの git はこの分岐に来るので、見ないと
         # `timeout 60 git -c remote.origin.mirror=true push origin` が無出力になる。ask 止まりなので
         # deny は増えない。`-c push.autoSetupRemote=true` のような無害な設定は巻き込まない。
-        [[ -n "$danger" || $expansion -eq 1 || $config_danger -eq 1 || $GIT_CONFIG_IN_COMMAND -eq 1 ]] && NEEDS_ASK=1
+        [[ -n "$danger" || $expansion -eq 1 || $variable_argument -eq 1 || $config_danger -eq 1 ||
+            $GIT_CONFIG_IN_COMMAND -eq 1 ]] && NEEDS_ASK=1
         return 0
     fi
 
     [[ $config_ask -eq 1 ]] && NEEDS_ASK=1
 
-    # A variable or command substitution can carry `--force` or `+main` into the
-    # argument list without either appearing here. Scoped to the push segment on
-    # purpose: `git commit -m "$(date)" && git push origin x` stays frictionless.
-    local raw
-    for raw in "${tokens[@]}"; do
-        case "$raw" in *'$'* | *'`'*) NEEDS_ASK=1 ;; esac
+    # 変数かコマンド置換は、`--force` や `+main` をここに現さずに引数へ運べる(`git -C $r push` の全体オプションも)。
+    # 読み切れない push は承認しても中身が見えないので、ask ではなく、値をリテラルで書き直すよう求める deny にする
+    # (VARIABLE_TOKEN。理由の文は末尾の判定)。push の segment に限るので、
+    # `git commit -m "$(date)" && git push origin x` は無出力のまま。heredoc 演算子より後ろの segment は
+    # 本文の散文でありうるので、危険な綴りと同じく ask 止まりにする。
+    local position=0 variable=''
+    while [[ $position -lt $token_count ]]; do
+        case "${tokens[$position]}" in
+        *'$'* | *'`'*)
+            if [[ -z "$variable" ]] && ! redirect_target_is_plain_variable "$position" "${tokens[$position]}"; then
+                variable=${tokens[$position]}
+            fi
+            ;;
+        esac
+        position=$((position + 1))
     done
+    if [[ -n "$variable" ]]; then
+        if shell_reader_segment_follows heredoc; then
+            NEEDS_ASK=1
+        elif [[ -z "$VARIABLE_TOKEN" ]]; then
+            VARIABLE_TOKEN=$variable
+        fi
+    fi
     # コマンド全体の token の `GIT_CONFIG*`(GIT_CONFIG_IN_COMMAND を設定するループの説明)。
     [[ $GIT_CONFIG_IN_COMMAND -eq 1 ]] && NEEDS_ASK=1
     [[ $expansion -eq 1 ]] && NEEDS_ASK=1
@@ -513,12 +551,19 @@ shell_reader_each_segment classify_segment
 # 同じ行にそろっていれば ask にする。deny にしないのは、PR 本文の散文も同じ形になるため。
 # 同じ行に「git … push」と ` -f ` や ` :x` を含む散文が ask になるのは、受容した誤 ask。
 # deny が決まっていれば ask は出ないので、床を走らせない。
-if [[ -z "$DANGER_TOKEN" ]] && shell_reader_text_floor_matches "$DANGER_TEXT_RE" "$DANGER_FLAG_RE"; then
+if [[ -z "$DANGER_TOKEN" && -z "$VARIABLE_TOKEN" ]] && shell_reader_text_floor_matches "$DANGER_TEXT_RE" "$DANGER_FLAG_RE"; then
     NEEDS_ASK=1
 fi
 
+# 判定の強さは 方針の deny > 書き直しを求める deny > ask。deny はどちらも承認では通らないので、書き直した
+# コマンドがもう一度このフックを通る。
 if [[ -n "$DANGER_TOKEN" ]]; then
     command_guard_emit deny "git-push-guard: 破壊的な push の綴りを検出しました(${DANGER_TOKEN})。force push とリモートブランチ削除は人間が自分の端末で行う方針です。"
+    exit 0
+fi
+
+if [[ -n "$VARIABLE_TOKEN" ]]; then
+    command_guard_emit deny "git-push-guard: 書き直しを求めます(push そのものを禁じる方針ではありません)。この push は引数に変数かコマンド置換(${VARIABLE_TOKEN})を含み、フックが引数を読み切れません。値をリテラルで書いた push を実行してください。ブランチ名が要るときは、先に \`gh pr view --json headRefName -q .headRefName\` などを 1 回の呼び出しで実行して確かめ、次の呼び出しで \`git push origin HEAD:<ブランチ名>\` と書きます。複数のリポジトリに push するときは、ループや変数ではなく \`git -C <パス> push …\` をリポジトリごとにリテラルで書きます。"
     exit 0
 fi
 

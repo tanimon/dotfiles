@@ -236,14 +236,57 @@ assert_cpu_seconds_below() {
 
 # --- ask: fail-closed on what the token scan cannot read ----------------------
 
-@test "a variable in the push segment falls back to ask" {
-    run hook 'git push origin $BRANCH'
-    assert_success
-    assert_equal "$(decision "$output")" ask
+reason() {
+    printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'
 }
 
-@test "command substitution in the push segment falls back to ask" {
-    run hook 'git push origin $(git branch --show-current)'
+# コマンドの位置の push の segment にある変数・置換は、承認しても中身が見えないので、値をリテラルで書き直すよう
+# 求める deny にする。理由の文は方針の deny(force push)と区別できる。
+@test "a variable or substitution in a push at the command position is denied as a rewrite request" {
+    local command
+    for command in \
+        'git push origin $BRANCH' \
+        'git push origin $(git branch --show-current)' \
+        'git push origin `git branch --show-current`' \
+        'H=feature; git push origin "HEAD:${H}"' \
+        'for r in a b; do git -C $r push origin HEAD:main; done' \
+        'cd /path/to/repo && git -C "$W" push 2>&1 | tail -3' \
+        'git push origin main 2>&1 "$X"' \
+        'git push origin main ">" "$X"' \
+        'git push origin main > $(mktemp) --force' \
+        'git push origin main > `mktemp`' \
+        'git push origin main > "$1"'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output")" deny
+        assert_equal "$(reason "$output" | grep -c '書き直しを求めます')" 1
+        assert_equal "$(reason "$output" | grep -c 'gh pr view --json headRefName')" 1
+    done
+    run hook 'git push origin main --force'
+    assert_equal "$(decision "$output")" deny
+    assert_equal "$(reason "$output" | grep -c '書き直し')" 0
+}
+
+# redirect の対象の `$NAME` / `${NAME}` は git の引数にならない。
+@test "a variable only in a redirect target of a plain push produces no decision" {
+    local command
+    for command in \
+        'git -C /path/to/repo push origin main > "$TMPDIR/push.log" 2>&1; echo "push exit=$?"; tail -4 "$TMPDIR/push.log"' \
+        'git push origin main 2>"${LOG}"' \
+        'git push origin main &>"$LOG"' \
+        'git push origin main >> "$HOME/push.log"' \
+        'git push origin main 2> "$X"'; do
+        run hook "$command"
+        assert_success
+        assert_output ''
+    done
+}
+
+# heredoc 演算子より後ろの segment は本文の散文でありうるので、危険な綴りと同じく ask 止まり。
+@test "a variable push line after a heredoc operator asks rather than denies" {
+    run hook "cat <<'EOF'
+git push origin \$BRANCH
+EOF"
     assert_success
     assert_equal "$(decision "$output")" ask
 }
