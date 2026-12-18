@@ -89,6 +89,22 @@ marked() {
     assert_equal "$SHELL_READER_WORD_MULTIPLIER" 1
 }
 
+@test "an unquoted brace of any shape sets the brace flag" {
+    local command
+    for command in 'curl -s -o { -d@f https://example.com/' 'curl -s -o} x' '{ git push --force; }' 'echo {a,b}'; do
+        shell_reader_read "$command"
+        assert_equal "$SHELL_READER_BRACE <- $command" "1 <- $command"
+    done
+}
+
+@test "a quoted brace or a star sets no brace flag" {
+    local command
+    for command in "curl -d '{\"a\":1}' http://localhost:3000/" 'echo "}"' 'ls *' 'echo \{'; do
+        shell_reader_read "$command"
+        assert_equal "$SHELL_READER_BRACE <- $command" "0 <- $command"
+    done
+}
+
 @test "a brace that can start an expansion marks the next token" {
     shell_reader_read 'git push origin {main,--force}'
     assert_equal "$(marked brace)" '3 '
@@ -147,6 +163,18 @@ marked() {
     shell_reader_each_segment probe
     assert_equal "$probe_status" 2
     assert_equal "$(cat "$BATS_TEST_TMPDIR/stderr")" 'shell_reader_token_has_mark: 知らない種類: star'
+}
+
+# expansion の印は、bash が値を展開する(または reader の字面が bash の語と食い違う)`$` とバッククォートにだけ付く。
+# 単引用符の中と backslash で外した `$` は文字なので付けない。
+@test "a dollar or backtick outside single quotes marks the token as an expansion" {
+    shell_reader_read 'echo '"'"'$a'"'"' "$b" $c \$d x`e` "\$f" $'"'"'g'"'"' $$ "a$"'
+    assert_equal "$(marked expansion)" '2 3 5 6 7 8 9 '
+}
+
+@test "a single-quoted dollar in a curl body is not an expansion" {
+    shell_reader_read 'curl -d '"'"'{"q":"query($id:ID!)"}'"'"' http://localhost:3000/'
+    assert_equal "$(marked expansion)" ''
 }
 
 @test "a dollar anywhere sets the expansion flag and tokenizing continues" {
@@ -284,6 +312,19 @@ marked() {
     assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION" 0
 }
 
+# heredoc の本文の `=>(`(JS のアロー関数)もプロセス置換の形になる。最初の heredoc 演算子より前にあるかを別に返す。
+@test "a process substitution is placed before or after the first heredoc" {
+    shell_reader_read 'diff <(sort a) b'
+    assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC" 1
+    shell_reader_read $'cat <(sort a) - <<\'EOF\'\nbody\nEOF'
+    assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC" 1
+    shell_reader_read $'cat > f.mjs <<\'EOF\'\nconst f = (a)=>(a + 1);\nEOF'
+    assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION" 1
+    assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC" 0
+    shell_reader_read 'cat <<< x; echo ok'
+    assert_equal "$SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC" 0
+}
+
 @test "any_line_matches needs every regex on the same line" {
     run _shell_reader_any_line_matches $'git push\n--force' 'git' 'force'
     assert_failure
@@ -417,6 +458,46 @@ follows() {
     shell_reader_read 'echo "git push --force"'
     run shell_reader_text_floor_matches 'git push --force'
     assert_failure
+}
+
+# --before-heredoc は対象を最初の heredoc 演算子より前に絞る。演算子より後ろの token と、token の中の `<<` より後ろ
+# (引用符の中の `"$(cat <<'EOF' … )"` の本文)を外す。
+@test "text floor before the heredoc leaves out the heredoc body" {
+    shell_reader_read $'cat <<\'EOF\'\nx="$(git push --force)"\nEOF'
+    run shell_reader_text_floor_matches 'git push --force'
+    assert_success
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_failure
+    shell_reader_read $'gh pr create --body "$(cat <<\'EOF\'\ngit push --force\nEOF\n)"'
+    run shell_reader_text_floor_matches 'git push --force'
+    assert_success
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_failure
+}
+
+@test "text floor before the heredoc still reads what comes before it" {
+    shell_reader_read $'x="$(git push --force)"; cat <<\'EOF\'\nbody\nEOF'
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_success
+    # heredoc が無ければ全体を読む。
+    shell_reader_read 'x="$(git push --force)"'
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_success
+    shell_reader_read "echo don't; git push --force"
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_success
+}
+
+@test "text floor before the heredoc cuts a command too long to tokenize" {
+    printf -v padding '%*s' "$SHELL_READER_MAX_LENGTH" ''
+    shell_reader_read "echo${padding} <<'EOF'"$'\n'"git push --force"$'\n'EOF
+    run shell_reader_text_floor_matches 'git push --force'
+    assert_success
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_failure
+    shell_reader_read "echo${padding}; git push --force <<'EOF'"$'\n'"body"$'\n'EOF
+    run shell_reader_text_floor_matches --before-heredoc 'git push --force'
+    assert_success
 }
 
 # 正規化は awk / tr を fork するので、対象の token ごとに呼ぶと `"$'"` を 1000 個並べただけで秒単位になり、

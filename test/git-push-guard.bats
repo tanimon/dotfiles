@@ -236,16 +236,66 @@ assert_cpu_seconds_below() {
 
 # --- ask: fail-closed on what the token scan cannot read ----------------------
 
-@test "a variable in the push segment falls back to ask" {
-    run hook 'git push origin $BRANCH'
-    assert_success
-    assert_equal "$(decision "$output")" ask
+reason() {
+    printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty'
 }
 
-@test "command substitution in the push segment falls back to ask" {
-    run hook 'git push origin $(git branch --show-current)'
+# 確認が要る理由が heredoc 演算子より後ろにだけあるときの、本文をファイルに書く形への書き直しを求める deny。
+assert_heredoc_rewrite() {
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_equal "$(decision "$output")" deny
+    assert_equal "$(reason "$output" | grep -c 'Write ツールでファイルに書き')" 1
+}
+
+# コマンドの位置の push の segment にある変数・置換は、承認しても中身が見えないので、値をリテラルで書き直すよう
+# 求める deny にする。理由の文は方針の deny(force push)と区別できる。
+@test "a variable or substitution in a push at the command position is denied as a rewrite request" {
+    local command
+    for command in \
+        'git push origin $BRANCH' \
+        'git push origin $(git branch --show-current)' \
+        'git push origin `git branch --show-current`' \
+        'H=feature; git push origin "HEAD:${H}"' \
+        'for r in a b; do git -C $r push origin HEAD:main; done' \
+        'cd /path/to/repo && git -C "$W" push 2>&1 | tail -3' \
+        'git push origin main 2>&1 "$X"' \
+        'git push origin main ">" "$X"' \
+        'git push origin main > $(mktemp) --force' \
+        'git push origin main > `mktemp`' \
+        'git push origin main > "$1"'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output")" deny
+        assert_equal "$(reason "$output" | grep -c '書き直しを求めます')" 1
+        assert_equal "$(reason "$output" | grep -c 'gh pr view --json headRefName')" 1
+    done
+    run hook 'git push origin main --force'
+    assert_equal "$(decision "$output")" deny
+    assert_equal "$(reason "$output" | grep -c '書き直し')" 0
+}
+
+# redirect の対象の `$NAME` / `${NAME}` は git の引数にならない。
+@test "a variable only in a redirect target of a plain push produces no decision" {
+    local command
+    for command in \
+        'git -C /path/to/repo push origin main > "$TMPDIR/push.log" 2>&1; echo "push exit=$?"; tail -4 "$TMPDIR/push.log"' \
+        'git push origin main 2>"${LOG}"' \
+        'git push origin main &>"$LOG"' \
+        'git push origin main >> "$HOME/push.log"' \
+        'git push origin main 2> "$X"'; do
+        run hook "$command"
+        assert_success
+        assert_output ''
+    done
+}
+
+# heredoc 演算子より後ろの segment は本文の散文でありうるので、危険な綴りと同じく ask 止まり。
+@test "a variable push line after a heredoc operator is denied as a heredoc rewrite request" {
+    run hook "cat <<'EOF'
+git push origin \$BRANCH
+EOF"
+    assert_success
+    assert_heredoc_rewrite
 }
 
 @test "a variable outside the push segment does not trigger ask" {
@@ -419,13 +469,13 @@ EOF
     assert_output ''
 }
 
-@test "prose naming a force push falls back to ask rather than deny" {
+@test "prose naming a force push in a quoted heredoc is denied as a heredoc rewrite request" {
     run hook 'gh pr create --body "$(cat <<EOF
 - git push --force を deny する
 EOF
 )"'
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 # --- config that makes a plain push destructive -------------------------------
@@ -603,10 +653,10 @@ EOF
     assert_equal "$(decision "$output")" ask
 }
 
-@test "a force push swallowed by an unclosed quote asks" {
+@test "a force push swallowed by an unclosed quote after a heredoc is denied as a heredoc rewrite request" {
     run hook $'cat <<EOF\ndon\'t\nEOF\ngit push origin main --force'
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 @test "a quoted substitution without a dangerous spelling produces no decision" {
@@ -628,13 +678,13 @@ EOF
     assert_output ''
 }
 
-@test "git push with --force on one line of a PR body asks" {
+@test "git push with --force on one line of a PR body in a quoted heredoc is denied as a heredoc rewrite request" {
     run hook 'gh pr create --body "$(cat <<EOF
 - 誤って git push origin main --force しないようにする
 EOF
 )"'
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 # 長さ超過(8192 byte 超)では reader が token を作らない。字面の床だけを生のコマンドに当てる。
@@ -758,7 +808,7 @@ ${body} --force は使わない\""
     assert_equal "$(decision "$output")" ask
 }
 
-@test "a force push between two heredocs with a lone quote asks" {
+@test "a force push between two heredocs with a lone quote is denied as a heredoc rewrite request" {
     run hook "cat <<'EOF' > a.txt
 it\"s
 EOF
@@ -767,7 +817,7 @@ cat <<'EOF' > b.txt
 it\"s
 EOF"
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 @test "a multi-line commit message before a plain push produces no decision" {
@@ -948,7 +998,7 @@ force"
 # 実行されるので、床が 2 行をつないで `echo agit push …` にしてしまっても見落とさない。
 # heredoc 本文の `"` で reader が二重引用符に入る形と、`'` で一重引用符に入る形の両方を見る
 # (二重引用符の中では reader が `\\` を `\` 1 つにする)。
-@test "a force push after a line ending in an escaped backslash asks" {
+@test "a force push after a heredoc and a line ending in an escaped backslash is denied as a heredoc rewrite request" {
     run hook "cat <<'EOF'
 it\"s
 EOF
@@ -956,7 +1006,7 @@ echo a\\\\
 git push origin main --force
 echo x # \""
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
     run hook "cat <<'EOF'
 it's
 EOF
@@ -964,7 +1014,7 @@ echo a\\\\
 git push origin main --force
 echo x # '"
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 # 引用符の中の置換に入れ子の引用符があると、reader は入れ子の `"` で閉じたと読んで同期がずれ、
@@ -1020,6 +1070,44 @@ push の前に \$HOME を確認する
 EOF"
     assert_success
     assert_output ''
+}
+
+# コマンドの語を読めない segment では、push を語として含む token だけを数える。heredoc 本文の JS / Python の
+# `.push(` や `review_to_push` は push の呼び出しにならない。
+@test "an identifier containing push next to an unreadable command word produces no decision" {
+    local command
+    for command in \
+        "python3 - <<'EOF'
+print('\${x}' + found.push)
+EOF" \
+        "python3 - <<'EOF'
+print('\${x}' + found.push({ url: response.url(), text }))
+EOF" \
+        "python3 - <<'EOF'
+print('\${x}' + data.waits.review_to_push.count)
+EOF" \
+        '$G log --grep=pushed'; do
+        run hook "$command"
+        assert_success
+        assert_output ''
+    done
+}
+
+@test "push as a word next to an unreadable command word still asks" {
+    local command
+    for command in \
+        '$G push$E origin main --force' \
+        '$G push origin main' \
+        '$SH -c "git push --force"' \
+        '$X git-push origin main --force' \
+        '$G send-pack origin main' \
+        '{git,push,origin,main,--force}' \
+        'env {git,push,origin,main,--force}' \
+        '/usr/bin/gi? push origin main --force'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output")" ask
+    done
 }
 
 @test "a substitution elsewhere before a plain push produces no decision" {
@@ -1188,10 +1276,10 @@ EOF
 
 # reader は heredoc とコメントを知らない。heredoc の本文やコメントの中の `git push --force` は、
 # 承認しても実行できない deny ではなく ask 止まりにする。
-@test "a commit message heredoc naming git push --force asks rather than denies" {
+@test "a commit message heredoc naming git push --force is denied as a heredoc rewrite request, not by policy" {
     run hook $'git commit -F - <<\'EOF\'\nfix: guard\n\ngit push --force を deny する\nEOF'
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 @test "a trailing comment naming --force after a plain push asks rather than denies" {
@@ -1200,12 +1288,51 @@ EOF
     assert_equal "$(decision "$output")" ask
 }
 
-# 対照: heredoc もコメントも無い force push は deny のまま。heredoc の後ろの行の force push は
-# 本文と区別できないので ask に下がる(受容した格下げ)。
+# 対照: heredoc より前の force push は方針の deny のまま。heredoc の後ろの行の force push は本文と区別できないので、
+# 本文をファイルに書く形への書き直しを求める deny になり、書き直したコマンドで方針の deny になる。
 @test "a force push before a heredoc is still denied" {
     run hook $'git push origin main --force && cat <<\'EOF\'\nbody\nEOF'
     assert_success
     assert_equal "$(decision "$output")" deny
+    assert_equal "$(reason "$output" | grep -c '書き直し')" 0
+}
+
+# 確認が要る理由が heredoc の外にもあれば、heredoc の中の理由と組み合わさっても ask のまま。
+@test "a reason to ask outside the heredoc keeps the ask" {
+    local command
+    for command in \
+        $'x="$(git push origin main --force)"; cat <<\'EOF\'\nbody\nEOF' \
+        $'timeout 60 git push origin $B && cat <<\'EOF\'\nbody\nEOF' \
+        $'timeout 60 git push origin $B && git commit -F - <<\'EOF\'\ngit push --force を deny する\nEOF' \
+        $'git push origin main # do not --force\ncat <<\'EOF\'\nbody\nEOF' \
+        $'diff <(git log) b; git push origin main && cat <<\'EOF\'\nbody\nEOF' \
+        $'git -c remote.origin.mirror=true push origin && cat <<\'EOF\'\nbody\nEOF'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output")" ask
+    done
+}
+
+# heredoc の本文の JS の `=>(` はプロセス置換の形になる。heredoc 演算子より後ろにしか無ければ本文の理由として数える。
+@test "a process substitution only in a heredoc body is denied as a heredoc rewrite request" {
+    run hook $'cat > check.mjs <<\'EOF\'\nconst f = (a)=>(a.push(1));\nEOF\ngit push origin main'
+    assert_heredoc_rewrite
+}
+
+# 長さ超過の入力でも、床の一致が最初の `<<` より後ろにだけあれば heredoc の中の理由として数える。
+@test "an over-long heredoc body naming a force push is denied as a heredoc rewrite request" {
+    local body
+    body=$(printf 'x%.0s' $(seq 1 9000))
+    run hook "git commit -F - <<'EOF'
+${body}
+git push origin main --force を止める
+EOF"
+    assert_heredoc_rewrite
+    run hook "git commit -m \"${body}\" && git push origin HEAD --force <<'EOF'
+x
+EOF"
+    assert_success
+    assert_equal "$(decision "$output")" ask
 }
 
 @test "a heredoc body naming git push without a dangerous spelling produces no decision" {
@@ -1215,10 +1342,10 @@ EOF
 }
 
 # heredoc の格下げと -c mirror の組み合わせ: heredoc 本文の行の -c mirror は ask(deny にはならない)。
-@test "a heredoc body naming a mirror config push asks" {
+@test "a heredoc body naming a mirror config push is denied as a heredoc rewrite request" {
     run hook $'git commit -F - <<\'EOF\'\ndocs\n\ngit -c remote.origin.mirror=true push は ask\nEOF'
     assert_success
-    assert_equal "$(decision "$output")" ask
+    assert_heredoc_rewrite
 }
 
 # --- git send-pack と git-core の dashed binary ---------------------------------

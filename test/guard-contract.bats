@@ -84,6 +84,8 @@ setup() {
     mkdir -p "$HOME"
     # issue-linkage-guard の範囲は許可リストと GH_REPO で変わるので、既定値に戻す。
     unset ISSUE_LINKAGE_GUARD_OWNERS GH_REPO
+    # curl-localhost-guard は nono の内側ではリモートへの GET を通す(ADR 0026)。HOME の settings.json と同じく、境界の無い状態にそろえる。
+    unset INSIDE_NONO_SANDBOX
 }
 
 payload() {
