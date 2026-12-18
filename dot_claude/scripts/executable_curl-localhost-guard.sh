@@ -554,6 +554,11 @@ classify_segment_tokens() {
         if [[ $SHELL_READER_EXPANSION -eq 1 && "$token" == *[\$\`]* ]]; then
             [[ $curl_segment -eq 1 ]] && return 1
             token_is_plain_variable_reference "$token" || return 1
+            # 書き込み先(redirect の対象と、出力ファイルを引数に取る uniq)の変数は通さない。reader は引用符を外すので
+            # 変数名の区切りを失い、`"$PWD"lrc` を `$PWDlrc` という 1 つの参照として読む。`cd ~/.cur` の後なら bash では
+            # `~/.curlrc` になり、curlrc の名前を綴らずに curlrc を作れる。
+            [[ $index -gt 0 ]] && shell_reader_token_has_mark "$((index - 1))" operator && return 1
+            [[ "$binary" == uniq ]] && return 1
         fi
         if [[ $curl_segment -eq 1 && "$token" == *'*'* ]] && shell_reader_token_has_mark "$index" glob; then
             return 1
