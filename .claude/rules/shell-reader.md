@@ -15,8 +15,11 @@ paths:
 
 - **interface。** `shell_reader_read <文字列>` が引用符を外した token 列(`SHELL_READER_TOKENS`。
   セグメントの境目は `SHELL_READER_SEP` 番兵、リダイレクトは fd の数字ごと 1 token)と、読み切れなかった
-  理由の flag(`TOO_LONG` / `EXPANSION` / `WORD_MULTIPLIER` / `SEP_IN_INPUT` / `UNCLOSED_QUOTE` /
-  `PROCESS_SUBSTITUTION`)を global に返す。fd の数字として演算子に付けるのは引用の無い数字だけ(`"2">x` / `\2>x` の
+  理由の flag(`TOO_LONG` / `EXPANSION` / `WORD_MULTIPLIER` / `BRACE` / `SEP_IN_INPUT` / `UNCLOSED_QUOTE` /
+  `PROCESS_SUBSTITUTION` / `PROCESS_SUBSTITUTION_BEFORE_HEREDOC`)を global に返す。`BRACE` は引用符の外の `{` / `}` が
+  あったこと(reader は記号を捨てて語を区切るので、bash が語として渡す単独の `{` が token に残らない)、
+  `PROCESS_SUBSTITUTION_BEFORE_HEREDOC` はプロセス置換のどれかが最初の heredoc 演算子より前にあること
+  (後ろにしか無いものは heredoc の本文の JS の `=>(` などでありうる)。fd の数字として演算子に付けるのは引用の無い数字だけ(`"2">x` / `\2>x` の
   `2` は bash でも zsh でも引数で、curl には数字だけのホスト = IPv4 アドレスの URL になる)。zsh の語頭の `=(…)` も
   `PROCESS_SUBSTITUTION` にする。
   `shell_reader_each_segment <callback>` がセグメントごとに callback を呼ぶ。callback が非 0 を返すと走査を止めて
@@ -55,7 +58,10 @@ paths:
     ERE(`CURL_PREFIX_WORD_RE`)は token ではなく行を読むので、別に前置詞の並びを持つ。
   - lib が答えるのは token 1 つ・segment 1 つについての事実だけで、segment 全体をまとめる判定(git-push-guard の
     `segment_has_expansion_mark`、curl-guard が curl の segment でだけ glob を見る policy)は guard に置く。
-- **`shell_reader_text_floor_matches <ERE>…`** は、直前に読んだコマンドの字面の床(GLOSSARY の Text Floor)を返す。
+- **`shell_reader_text_floor_matches [--before-heredoc] <ERE>…`** は、直前に読んだコマンドの字面の床(GLOSSARY の Text Floor)を返す。
+  `--before-heredoc` を付けると、最初の heredoc 演算子より前の token だけ(token の中の `<<` より後ろも切る。長さ超過の
+  入力は生のコマンドを最初の `<<` で切る)に当てる。一致が heredoc の本文にしか無いかを見分けるのに使う
+  (両 guard の書き直しを求める `deny`)。
   対象を選ぶのは reader で、長さ超過ならコマンド全体、そうでなければ reader が bash と同期を外しうる token
   (`$(` / `${` / バッククォートを含む最初の token から後ろ、`$` かバッククォートを含む token、改行を含む token、
   `UNCLOSED_QUOTE` のときの最後の token)。対象を選ぶ規則は reader 自身の弱点(heredoc・コメント・置換の中の
@@ -64,7 +70,7 @@ paths:
   正規化する(token ごとに awk / tr を fork すると `"$'"` ×1000 で timeout を越える。`test/shell-reader.bats` が
   CPU 時間で固定している)。内部の `_shell_reader_any_line_matches` は interface に含めない。
 - **「読み切れた」をまとめる述語は lib に置かない。** 定義が呼び出し側ごとに違う(curl-guard は flag を 1 つずつ
-  見て glob は curl セグメントでだけ判定し、git-push-guard は読み切れるかを判定しない。issue-linkage-guard は
+  見て、`$` / バッククォートと `*` は curl を実行しうる token のある segment でだけ判定し、git-push-guard は読み切れるかを判定しない。issue-linkage-guard は
   `TOO_LONG` / `SEP_IN_INPUT` / `UNCLOSED_QUOTE` のどれかが立てば、その読み取りの範囲を判定せずに通す。範囲はコマンド
   全体と、最後の heredoc の終端行より後ろの 2 つ)。
 - **判定をしない。flag が立っても token は最後まで作る。** 緩める判定(curl のループバック確認)は flag を

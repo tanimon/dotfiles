@@ -10,7 +10,10 @@
 # silent for the everyday push that prompted nobody's attention.
 #
 # Decision contract (docs: PreToolUse hookSpecificOutput):
-#   deny  — force / delete / mirror / prune spellings, at any argument position
+#   deny  — force / delete / mirror / prune spellings, at any argument position。
+#           ほかに、方針ではなく書き直しを求める deny が 2 つある(理由の文が「書き直しを求めます」で始まる):
+#           コマンドの位置の push の引数の変数・コマンド置換(値をリテラルで書く)と、ask の理由が最初の
+#           heredoc 演算子より後ろにだけあるとき(本文を Write ツールでファイルに書く)
 #   ask   — the push segment contains something this scan cannot read through,
 #           or a `git send-pack` / `git-send-pack` segment (push の plumbing。引数に関係なく ask)
 #   (no output) — plain push; falls through to defaultMode: auto's classifier

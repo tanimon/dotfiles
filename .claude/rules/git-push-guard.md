@@ -9,19 +9,17 @@ paths:
 ---
 
 **git push guard hook** — `dot_claude/scripts/executable_git-push-guard.sh` は `PreToolUse`
-(`matcher: "Bash"`)で走る**許可判定フック**。notify や worktree-include のような
-副作用のための hook ではなく `hookSpecificOutput.permissionDecision` を返して**ツール呼び出しを
-止める**ためのもの。存在理由は `permissions` のプレフィックス照合の限界で、`Bash(git push --force:*)`
-は `git push origin main --force` に当たらない — write intent がフラグ位置に移動できるため、
-`Bash(git push:*)` を `ask` に置く以外に塞ぐ手が無く、その結果として日常の push まで毎回プロンプトに
-なっていた。フックはコマンド文字列**全体**を受け取るので、引数位置に依存しない判定が書ける。
+(`matcher: "Bash"`)で `permissionDecision` を返して**ツール呼び出しを止める**許可判定フック。`permissions` の
+プレフィックス照合では `Bash(git push --force:*)` が `git push origin main --force` に当たらず、`Bash(git push:*)` を
+`ask` に置くしかなかった(日常の push まで毎回プロンプトになる)。フックはコマンド文字列**全体**を読み、引数位置に依存せず判定する。
 
 判定は3値。`deny` は `--force` / `--force-with-lease[=…]` / `--force-if-includes` / `--delete` /
 `--mirror` / `--prune`、`f` か `d` を含む束ねた短オプション、`+` 始まりの refspec、`:` 始まり
 (src が空 = リモート ref 削除)の refspec。git-core の dashed `git-push` も basename で push として読む。
 `git send-pack` / `git-send-pack` は引数に関係なく `ask`(引数の文法が push と違い、日常では使わない。
-散文の `echo git send-pack` も `ask` になる誤 ask は受容)。`ask` は**読み切れなかったとき**の fail-closed 値で、
-push セグメント内の変数・コマンド置換、`push` または `mirror` に言及する `-c` 上書き
+散文の `echo git send-pack` も `ask` になる誤 ask は受容)。ほかに**書き直しを求める** `deny` が 2 つ
+ある(下の「`$`/バッククォート」と「heredoc の本文」)。`ask` は**読み切れなかったとき**の
+fail-closed 値で、git がコマンドの位置に無い push の変数・コマンド置換、`push` または `mirror` に言及する `-c` 上書き
 (`-c remote.origin.push=+refs/…` は引数走査では見えず、`-c remote.origin.mirror=true` は
 フラグを 1 つも書かずに `--mirror` 相当にする。`mirror` は `push` を部分文字列に持たないので
 別パターンが要る。git の設定キーは大文字小文字を区別しないので、`remote.origin.MIRROR` も同じに扱う)、
@@ -39,6 +37,8 @@ push セグメント内の変数・コマンド置換、`push` または `mirror
 - **`$`/バッククォートの検査は push セグメントに限定する。** コマンド全体に広げると
   `git commit -m "$(date)" && git push origin x` まで `ask` になり、承認疲れの解消という目的を
   自分で潰す。一方 `F=--force; git push $F` は push セグメント側に `$` が出るので捕まる。
+  git がコマンドの位置にある push では `ask` ではなく書き直しを求める `deny` にする(承認する人は値を見られない。
+  書き方は理由の文が案内する)。redirect の対象だけにある素の変数(`2>"$LOG"`)は数えない。
 - **長オプションは前方一致で見る(部分一致ではない)。** git は長オプションの一意な前方一致を
   受け付ける(`--dele` は `--delete`、`--force-w` は `--force-with-lease`。実 git で `--dele` が
   リモートブランチを消すことを確認済み)ので、`=` より前が危険なオプションの前方一致なら `deny`。
@@ -55,13 +55,14 @@ push セグメント内の変数・コマンド置換、`push` または `mirror
   危険な綴りを作り、token には現れない。binary やサブコマンドそのものを展開で作る綴り
   (`git {push,origin,main,--force}`、bash の `{git,push,…}`、`env {git,push,…}`、`/usr/bin/gi? push …`)は
   `git` と `push` が別の token として現れないので、コマンドの位置の token に印があり segment に `push` を
-  含む token があるとき、またはサブコマンドの token に印があり `push` を含むときも `ask` にする。
+  語として含む token(`PUSH_WORD_RE`。heredoc 本文の `found.push(` や `review_to_push` は数えない)があるとき、
+  またはサブコマンドの token に印があり `push` を含むときも `ask` にする。
   コマンドの位置とサブコマンドに限るのは、`grep -n push *.sh` のような引数の glob を巻き込まないため
   (前置詞を読み飛ばしたコマンドの語で見るので、`xargs /usr/bin/gi? push …` も `ask`)。
   後ろが空白の `{` はグループ(`{ git push origin main; }`)なので reader が記録せず、無出力のまま。
   コマンドの位置の token が置換か変数(`$G push …`、`` `which git` push … ``、`"$(command -v git)" push …`、
   引用符の外の `${G} push …`。最後のものは reader が `{` で切るので、後ろの token にブレースの印がある
-  単独の `$` として読む)のときも、同じく segment に `push` を含む token があれば `ask`。引用符の外の
+  単独の `$` として読む)のときも、同じく segment に `push` を語として含む token があれば `ask`。引用符の外の
   `$(which git) push …` は reader が `)` で segment を切り、push の segment が `push` そのものか git の
   全体オプション・リダイレクト(`-C . push …`、`2>/dev/null push …`)から始まるので、その segment が
   引用符の外の `$(`(reader の `segment_follows substitution`)より後ろにあり、先頭がそれらのときも `ask` に
@@ -105,8 +106,7 @@ push セグメント内の変数・コマンド置換、`push` または `mirror
   `nice -n 0` / `timeout 60` / `sudo -n` の後ろの git はこの床に来るので、見ないと
   `timeout 60 git -c remote.origin.mirror=true push origin` が無出力だった(実 git でリモートのブランチが消える)。
   `-c push.autoSetupRemote=true` のような無害な設定は巻き込まない。どれが立っても `deny` にはしない。
-  この床が無く、`$`/バッククォートの fail-closed 判定を「binary が git だった」
-  分岐の**内側**にだけ置くと、認識器が外れた瞬間に fail-closed 自体が無効になる。
+  この床が無く、`$`/バッククォートの判定を「binary が git だった」分岐の**内側**にだけ置くと、認識器が外れた瞬間に fail-closed 自体が無効になる。
 - **字面の床(GLOSSARY の Text Floor)。** 上の床でも、構文として読み切れない入力(閉じない引用符、
   `$(…)` / バッククォートの内側、heredoc やコメントに飲み込まれた行)は取りこぼす。そこで共有 reader の
   `shell_reader_text_floor_matches` に、`git … push` と危険な綴りが同じ行にあるかを問い合わせ、あれば `ask` にする。
@@ -118,14 +118,11 @@ push セグメント内の変数・コマンド置換、`push` または `mirror
   bats は語彙の表を読まず、項目ごとの例を自前の表に持って「素の形」と「`x="$(…)"` の中」を対で固定する。
   長さ超過の入力では、reader が同じ床を生のコマンド全体に当てる(下の上限)。
 - **起動時の約束(lib・起動 module・jq・stdin・`HOME`)は Command Guard の起動 module が持つ**
-  (`.claude/rules/command-guard.md`。正本は `test/guard-contract.bats`)。起動 module が読めない・jq が無い・
-  stdin が JSON でなければ生の入力に、lib が読めなければ command に `push` があれば `ask`。stdin を読めなければ `ask`。
-  「生の入力」は command だけでなく stdin の JSON 全体(`cwd`・`transcript_path`・`description` を含む)なので、
-  jq が無い間は cwd などに `push` を含む場所では無関係なコマンドも `ask` になる(curl-localhost-guard の `curl` も同じ)。
-  jq が無い状況自体がまれなので受容している。
+  (`.claude/rules/command-guard.md`。正本は `test/guard-contract.bats`)。jq が無いときは stdin の JSON 全体(`cwd` を
+  含む)に `push` があれば `ask` になり、cwd に `push` を含む場所では無関係なコマンドも `ask` になる(まれなので受容)。
 - **上限は 8192 byte。** `LC_ALL=C` で数え、超えたら reader は token を作らず `TOO_LONG` を返す。
   このとき上の字面の床は生のコマンド全体に当たり、一致すれば `ask`(`deny` ではない)、
-  しなければ何も返さない(classifier に任せる)。長い PR 本文の散文が `ask` になるのは受容している。
+  しなければ何も返さない(classifier に任せる)。長い PR 本文の散文が `ask`(heredoc の本文なら書き直しの `deny`)になるのは受容。
   床に一致しない形(危険な綴りが別の行にあるなど)を守るのは、`settings.json.tmpl` の先頭フラグ形
   `deny` 3 行だけになる。
 - **`-c alias.<name>=…` に push を含むものは、サブコマンドに関係なく `ask`。**
@@ -135,12 +132,13 @@ push セグメント内の変数・コマンド置換、`push` または `mirror
   `--config-env alias.<name>=VAR` は `=` の後ろが環境変数の名前で展開先が読めないので、値に関係なく `ask`
   (`A='push --force' git --config-env=alias.p=A p origin main` が無出力だった)。push の segment の
   `-c include.path=…` / `includeIf.*` も、読めないファイルの設定を取り込むので `ask`。
-- **heredoc の本文とコメントの中の危険な綴りは `ask` 止まり。** reader は heredoc もコメントも知らないので、
-  `git commit -F - <<'EOF'` の本文の行 `git push --force を deny する` や、`git push origin main # do not --force`
-  の `--force` が `deny` になっていた。`deny` は承認しても通せないので、このフックについてのコミットメッセージを
-  heredoc で書けなかった。heredoc 演算子(reader の `shell_reader_segment_follows heredoc`)より後ろの
-  segment と、push の引数の語頭の `#` より後ろでは、危険な綴りを `ask` にする。受容した格下げ: heredoc の後ろに
-  実際に書かれた force push と、引用された `'#x'` の後ろの `--force` も `ask` になる(どちらも確認は出る)。
+- **heredoc の本文の中の理由は、本文をファイルに書く書き直しの `deny`。コメントの中は `ask` 止まり。**
+  reader は heredoc もコメントも知らないので、`git commit -F - <<'EOF'` の本文の行 `git push --force を deny する` や、
+  `git push origin main # do not --force` の `--force` が方針の `deny` になっていた。確認の理由が heredoc 演算子
+  (`shell_reader_segment_follows heredoc`、床は `--before-heredoc`)より後ろにしか無ければ書き直しの `deny`
+  (承認する人も本文と実際のコマンドを読み分けられない)、前にもあれば `ask`、方針の `deny` は常に勝つ。push の引数の
+  語頭の `#` より後ろは `ask`。受容: heredoc の後ろの実際の force push も書き直しの `deny`、引用された `'#x'` の
+  後ろの `--force` は `ask`。
   heredoc かどうかを token 列から判定してはいけない: `<<`・here-string の `<<<`・`< <(…)` はどれも `<`, `<` の
   演算子 token になるので、token 列で判定すると本文を持たない `cat <<< x; git push origin main --force` まで `ask` に下がる。
   reader が走査の時点で「前後に `<` が続かない引用符の外の `<<`」だけを記録する。
