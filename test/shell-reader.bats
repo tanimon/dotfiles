@@ -165,6 +165,18 @@ marked() {
     assert_equal "$(cat "$BATS_TEST_TMPDIR/stderr")" 'shell_reader_token_has_mark: 知らない種類: star'
 }
 
+# expansion の印は、bash が値を展開する(または reader の字面が bash の語と食い違う)`$` とバッククォートにだけ付く。
+# 単引用符の中と backslash で外した `$` は文字なので付けない。
+@test "a dollar or backtick outside single quotes marks the token as an expansion" {
+    shell_reader_read 'echo '"'"'$a'"'"' "$b" $c \$d x`e` "\$f" $'"'"'g'"'"' $$ "a$"'
+    assert_equal "$(marked expansion)" '2 3 5 6 7 8 9 '
+}
+
+@test "a single-quoted dollar in a curl body is not an expansion" {
+    shell_reader_read 'curl -d '"'"'{"q":"query($id:ID!)"}'"'"' http://localhost:3000/'
+    assert_equal "$(marked expansion)" ''
+}
+
 @test "a dollar anywhere sets the expansion flag and tokenizing continues" {
     shell_reader_read 'git push origin $(git branch --show-current)'
     assert_equal "$SHELL_READER_EXPANSION" 1

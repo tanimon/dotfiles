@@ -19,8 +19,12 @@
 #                 送る GET だとも示せないとき(読み切れない綴り・curlrc・未知の flag やパイプ先・
 #                 境界が無いときのループバック以外の宛先)、
 #                 または reader が 1 token に飲み込んだ curl が字面の床に一致したとき
-#   deny        — ask の理由が最初の heredoc 演算子より後ろ(本文の行か、本文の後ろのコマンド)にだけあるとき。
+#   deny        — 書き直しを求める deny が 2 つある(理由の文が「書き直しを求めます」で始まる)。
+#                 (1) curl がコマンドの語の segment に、変数かコマンド置換(reader の expansion の印)があるとき。
+#                 URL とパスをリテラルで書く形への書き直しを求める(承認しても値が見えないため。VARIABLE_TOKEN)。
+#                 (2) ask の理由が最初の heredoc 演算子より後ろ(本文の行か、本文の後ろのコマンド)にだけあるとき。
 #                 本文をファイルに書く形への書き直しを求める(承認しても本文と実際のコマンドを読み分けられないため)
+#                 判定の強さは (1) > ask > (2)。deny は承認では通らないので、書き直したコマンドがもう一度このフックを通る
 #   (no output) — curl を実行しうる token が無く字面の床にも一致しないか、すべての segment が
 #                 ループバック宛だけの curl か、境界の内側で GET だけを送る curl か、
 #                 INERT_COMMANDS(`echo curl`・`grep -rn curl …` も含む)。classifier が判定する
@@ -72,6 +76,8 @@ command_guard_start --name curl-localhost-guard --verb "$COMMAND_GUARD_VERB" --o
 # command_guard_start から戻った時点で、COMMAND(.tool_input.command。動詞に一致する)と jq が使える。
 
 ASK_REASON='curl-localhost-guard: 宛先がループバック(localhost / 127.0.0.0/8 / [::1])だけだとも、egress の境界の内側で送る GET だけだとも確認できないため、承認が必要です。無人の実行(claude -p)では承認する人がいないため、この確認は拒否として返り、この curl は実行されません。'
+# shellcheck disable=SC2016 # 理由の文のバッククォートは文字
+VARIABLE_REASON_TAIL='フックは宛先と flag を読み切れず、承認する人にも値が見えません。URL と出力先のパスをリテラルで書いた curl を実行してください。値を調べる必要があるときは、先にその値を出すコマンドを 1 回の呼び出しで実行し、次の呼び出しで結果をリテラルで書きます。複数の URL を取るときは、ループや変数ではなく curl をリテラルで並べます。トークンなどの認証情報は表示させず、別の呼び出しでヘッダをファイルに書き出して `-H @<file>` で渡します(この形は承認が要ります)。'
 # shellcheck disable=SC2016 # 理由の文のバッククォートは文字
 HEREDOC_REASON='curl-localhost-guard: 書き直しを求めます(このコマンドを禁じる方針ではありません)。確認が要る理由が heredoc(`<<`)の本文か、その後ろにだけあります。このフックは heredoc の本文がどこで終わるかを読めないので、本文を Write ツールでファイルに書き、そのファイルを渡す形にしてください(`python3 <file>`、`git commit -F <file>`、`gh pr create --body-file <file>`)。heredoc の後ろに続けていたコマンドは別の呼び出しにします。'
 
@@ -607,6 +613,43 @@ classify_segment_tokens() {
     return 1
 }
 
+# --- 変数の書き直し ----------------------------------------------------------
+
+# segment の先頭で読み飛ばすシェルのキーワード。後ろが同じ segment のコマンドになる(`do curl …`、`then curl …`)。
+is_leading_keyword() {
+    case "$1" in do | then | else | elif | if | while | until | '!') return 0 ;; esac
+    return 1
+}
+
+# shell_reader_each_segment の callback。先頭のキーワードを読み飛ばしたコマンドの語が curl の segment で、引数に
+# expansion の印(変数・コマンド置換・`$'…'`)があれば、最初のものを VARIABLE_TOKEN に残す。heredoc 演算子より
+# 後ろの segment は本文の散文でありうるので、VARIABLE_IN_HEREDOC に残して heredoc の中の理由として扱う。
+# 単引用符の中の `$`(`-d '{"q":"query($id:ID!)"}'`)は印が無いので、ここでは数えない(classify_segment_tokens が ask にする)。
+# reader が bash と同期を外していれば、この segment は実在しないかもしれない。それでも deny は ask より強いので
+# 判定は緩まない。
+VARIABLE_TOKEN=''
+VARIABLE_IN_HEREDOC=0
+find_curl_variable() {
+    local tokens=("$@") index start=0 word
+    set --
+    while [[ $start -lt ${#tokens[@]} ]] && is_leading_keyword "${tokens[$start]}"; do
+        start=$((start + 1))
+    done
+    word=${tokens[$start]:-}
+    word=${word#\`}
+    [[ "${word#=}" == curl ]] || return 0
+    for ((index = start + 1; index < ${#tokens[@]}; index++)); do
+        shell_reader_token_has_mark "$index" expansion || continue
+        if shell_reader_segment_follows heredoc; then
+            VARIABLE_IN_HEREDOC=1
+        elif [[ -z "$VARIABLE_TOKEN" ]]; then
+            VARIABLE_TOKEN=${tokens[$index]}
+        fi
+        return 0
+    done
+    return 0
+}
+
 # --- 字面の床 ----------------------------------------------------------------
 #
 # reader は引用符の中の `$(…)` やバッククォートの中を読まないので、`x="$(curl …)"` の curl は
@@ -744,6 +787,11 @@ fi
 # そこで curlrc を名指す token があれば、存在するのと同じに扱う。
 # 改行を含む token は classify_segment が同じく読み切れないとして扱う。
 if [[ $CURL_PRESENT -eq 1 ]]; then
+    # 変数の書き直しは ask より強いので、床や前の segment の ask に関係なく全 segment を見る。
+    shell_reader_each_segment find_curl_variable
+    if [[ $VARIABLE_IN_HEREDOC -eq 1 ]]; then
+        NEEDS_ASK=1
+    fi
     for token in "${SHELL_READER_TOKENS[@]}"; do
         case "$token" in *curlrc*)
             CURLRC_PRESENT=1
@@ -775,7 +823,11 @@ if [[ $CURL_PRESENT -eq 1 ]]; then
     fi
 fi
 
-if [[ $NEEDS_ASK -eq 1 && $ASK_OUTSIDE_HEREDOC -eq 1 ]]; then
+if [[ -n "$VARIABLE_TOKEN" ]]; then
+    # 理由の文に写す token は長さを抑える(本文を丸ごと写さない)。
+    [[ ${#VARIABLE_TOKEN} -le 80 ]] || VARIABLE_TOKEN="${VARIABLE_TOKEN:0:77}..."
+    command_guard_emit deny "curl-localhost-guard: 書き直しを求めます(この curl を禁じる方針ではありません)。curl の引数に変数かコマンド置換(${VARIABLE_TOKEN})があります。${VARIABLE_REASON_TAIL}"
+elif [[ $NEEDS_ASK -eq 1 && $ASK_OUTSIDE_HEREDOC -eq 1 ]]; then
     command_guard_emit ask "$ASK_REASON"
 elif [[ $NEEDS_ASK -eq 1 ]]; then
     command_guard_emit deny "$HEREDOC_REASON"
