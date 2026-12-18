@@ -1634,12 +1634,65 @@ REMOTE_GETS=(
         'HOME=/tmp/x; curl -s http://localhost:3000/' \
         'CURL_CA_BUNDLE=/tmp/ca.pem; curl -s http://localhost:3000/' \
         'curl -s http://localhost:3000/ | rg --pre sh x' \
-        'curl -s http://localhost:3000/ | sed e' \
-        'for i in 1 2; do curl -s http://localhost:3000/; done'; do
+        'curl -s http://localhost:3000/ | sed e'; do
         run hook "$command"
         assert_success
         assert_equal "$(decision "$output") <- $command" "ask <- $command"
     done
+}
+
+# --- シェルのキーワードと代入 ------------------------------------------------
+
+@test "loops, conditions and short assignments around a curl produce no decision" {
+    enable_native_sandbox
+    local command
+    for command in \
+        'for i in 1 2 3; do curl -s http://localhost:3000/health; sleep 1; done' \
+        'until curl -sf http://localhost:3000/health; do sleep 1; done' \
+        'while true; do curl -s http://localhost:3000/; sleep 5; done' \
+        'if curl -sf http://localhost:3000/; then echo up; else echo down; fi' \
+        'ts=$(date +%s); curl -s http://localhost:3000/; echo $ts' \
+        'u=$(curl -s http://localhost:3000/next); echo "$u"' \
+        'C=$(docker ps -q); docker logs $C; curl -s http://localhost:3000/' \
+        'S=/tmp/dl; mkdir -p "$S"; cd "$S"; curl -fsSL -o x https://example.com/x; ls' \
+        'for x in a b; do curl -s http://localhost:3000/; done > out.txt'; do
+        run hook "$command"
+        assert_success
+        assert_equal "<$output> <- $command" "<> <- $command"
+    done
+}
+
+# 代入と for の変数は、すでに環境にある名前なら export しなくても curl に渡る。名前は 2 文字以内に限る。
+# 同じコマンドの中で値の入る名前は、値で振る舞いを変えないコマンドの引数としてだけ読む(redirect の対象・printf・uniq は読まない)。
+@test "assignments and loop variables that can reach curl or write a file still ask" {
+    local command
+    for command in \
+        'x=$(curl -s http://localhost:3000/) ; sh -c "$x"' \
+        'https_proxy=$(echo http://proxy.example:8080) curl -s http://localhost:3000/' \
+        'for https_proxy in http://proxy.example:8080; do curl -s http://localhost:3000/; done' \
+        'for PATH in /tmp/x; do curl -s http://localhost:3000/; done' \
+        'for HOME in /tmp/x; do curl -s http://localhost:3000/; done' \
+        'url=x; curl -s http://localhost:3000/' \
+        'a=.cur; b=lrc; printf "proxy = http://proxy.example:8080" > "$HOME/$a$b"; curl -s http://localhost:3000/' \
+        'a=.cur; b=lrc; echo "proxy = http://proxy.example:8080" > "$HOME/$a$b"; curl -s http://localhost:3000/' \
+        'cd ~/.cur && echo x > "${PWD}lrc"; curl -s http://localhost:3000/' \
+        'D=-v; printf $D https_proxy http://proxy.example:8080; curl -s http://localhost:3000/' \
+        'x=$(echo -v https_proxy x); printf $x; curl -s http://localhost:3000/' \
+        'D=/tmp/x; uniq a "$D"; curl -s http://localhost:3000/' \
+        '$(echo sh) file; curl -s http://localhost:3000/' \
+        'for c in curl; do $c https://example.com/; done' \
+        'n=$((1+2)); curl -s http://localhost:3000/' \
+        'for ((i = 0; i < 3; i++)); do curl -s http://localhost:3000/; done' \
+        'for x in a; do curl -s http://localhost:3000/; done > "$F"'; do
+        run hook "$command"
+        assert_success
+        assert_equal "$(decision "$output") <- $command" "ask <- $command"
+    done
+}
+
+@test "a loop variable in the curl arguments asks for a literal rewrite" {
+    run hook 'for u in https://example.com/a https://example.com/b; do curl -sSL -o x "$u"; done'
+    assert_variable_rewrite
 }
 
 @test "a remote GET beside commands that cannot launch programs follows the egress boundary" {

