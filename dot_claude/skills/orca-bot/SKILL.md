@@ -73,8 +73,8 @@ Create の直後に Home Chat が「Getting set up」で自動的に動き出し
 各 automation について:
 
 1. `orca automations run <完全な UUID> --json`(precheck を通らずに走る)。
-2. `orca automations runs --id <UUID> --json` で `status` が `dispatched` 以降になったのを見る。
-3. `orca bot chats --bot <name> --json` で、その run のチャットの `lastSaid` が skill の `## Report` の形になっているかを見る。
+2. `orca automations runs --id <UUID> --json` で run が `skipped_precheck` や失敗になっていないかを見る。`dispatched` のまま報告が出ていることがあるので、終わったかはここでは判断しない。
+3. `orca bot chats --bot <name> --json` で、その run のチャット(タイトルは `<automation 名> run <N>`)の `lastSaid` が skill の `## Report` の形になっているかを見る。
 
 owner に結果を見せる。有効にするのは owner が同意してから(`orca automations edit`、フラグは `--help` で確かめる)。最後に、Home Chat に返事をして初回のセットアップを進めてよいと owner に伝える。
 
