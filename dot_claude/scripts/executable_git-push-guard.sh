@@ -163,6 +163,17 @@ DANGER_TOKEN=""
 # コマンドの位置の push の segment で最初に見つけた、変数かコマンド置換を含む token(classify_from)。
 VARIABLE_TOKEN=""
 NEEDS_ASK=0
+# ask の理由のどれかが、最初の heredoc 演算子より前(heredoc の外)にあるか。理由が heredoc 演算子より後ろ(本文の行か、
+# 本文の後ろのコマンド)にだけあれば、ask ではなく、本文をファイルに書く形への書き直しを求める deny にする。
+# reader は heredoc の本文がどこで終わるかを読めないので、承認する人に本文と実際のコマンドを読み分けさせない。
+# deny は承認では通らず、書き直したコマンドがもう一度このフックを通るので、判定は緩まない。
+ASK_OUTSIDE_HEREDOC=0
+
+# ask の理由を、今の segment の位置と一緒に記録する。shell_reader_each_segment の callback の中で呼ぶ。
+need_ask() {
+    NEEDS_ASK=1
+    shell_reader_segment_follows heredoc || ASK_OUTSIDE_HEREDOC=1
+}
 
 # `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_PARAMETERS` などの環境変数は `-c` と同じ
 # 設定を運ぶ(`GIT_CONFIG_KEY_0=remote.origin.mirror` + `GIT_CONFIG_VALUE_0=true` で mirror push)。
@@ -185,8 +196,15 @@ fi
 # segment では `--force` だけの segment に見える。
 # ここで終わらずに segment の走査を続ける。読み切れた別の segment に危険な綴りがあれば deny が勝つ
 # (`git push origin main --force; cat <(true)` を ask に格下げしない)。
-if [[ $SHELL_READER_SEP_IN_INPUT -eq 1 || $SHELL_READER_PROCESS_SUBSTITUTION -eq 1 ]]; then
+# 番兵は位置を持たないので heredoc の外の理由として数える。プロセス置換は、最初の heredoc 演算子より後ろにしか無ければ
+# 本文(JS の `=>(` など)でありうるので、heredoc の中の理由として数える。
+if [[ $SHELL_READER_SEP_IN_INPUT -eq 1 ]]; then
     NEEDS_ASK=1
+    ASK_OUTSIDE_HEREDOC=1
+fi
+if [[ $SHELL_READER_PROCESS_SUBSTITUTION -eq 1 ]]; then
+    NEEDS_ASK=1
+    [[ $SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC -eq 1 ]] && ASK_OUTSIDE_HEREDOC=1
 fi
 
 # reader が引用符を外すので、ここで外すのはバッククォートだけ。`` `git push … --force` `` は
@@ -327,13 +345,13 @@ classify_from() {
         esac
     done
     # 下の `push` でないときの早期 return より前に立てる(alias の展開先はここでは読めない)。
-    [[ $alias_ask -eq 1 ]] && NEEDS_ASK=1
+    [[ $alias_ask -eq 1 ]] && need_ask
     # 引数に関係なく ask にする理由は、この関数の前のコメントにある。
-    [[ "$subcommand" == "send-pack" ]] && NEEDS_ASK=1
+    [[ "$subcommand" == "send-pack" ]] && need_ask
     # サブコマンドそのものを展開で作る綴り(`git {push,origin,main,--force}`)は、token が
     # `push,origin,main,--force` なので push に見えない。印のある token が push を含めば ask。
     if [[ "$subcommand" != "push" && $index -lt $token_count ]] && token_has_expansion_mark "$index"; then
-        case "$subcommand" in *push*) NEEDS_ASK=1 ;; esac
+        case "$subcommand" in *push*) need_ask ;; esac
     fi
     [[ "$subcommand" == "push" ]] || return 0
 
@@ -385,14 +403,15 @@ classify_from() {
         fi
         argument=$((argument + 1))
     done
-    [[ $commented_danger -eq 1 ]] && NEEDS_ASK=1
-    # heredoc 演算子より後ろの segment は、危険な綴りでも ask 止まり。reader は heredoc の本文を知らないので、
-    # 本文の行は普通の segment に見える(本文の `git push --force を deny する` は、承認しても通せない deny に
-    # しない)。heredoc の後ろに実際に書かれた force push も ask に下がるのは受容した格下げ。本文を持たない
-    # here-string(`<<<`)と `< <(…)` は reader が heredoc に数えないので、格下げしない。
+    [[ $commented_danger -eq 1 ]] && need_ask
+    # heredoc 演算子より後ろの segment では、危険な綴りを方針の deny にせず、heredoc の中の理由として記録する
+    # (ASK_OUTSIDE_HEREDOC。末尾で本文をファイルに書く形への書き直しを求める)。reader は heredoc の本文を知らないので、
+    # 本文の行は普通の segment に見える(本文の `git push --force を deny する` に、force push を禁じる理由の文を返さない)。
+    # heredoc の後ろに実際に書かれた force push も同じ扱いになるが、書き直したコマンドで方針の deny になる。本文を持たない
+    # here-string(`<<<`)と `< <(…)` は reader が heredoc に数えないので、方針の deny のまま。
     if [[ -n "$danger" ]] && shell_reader_segment_follows heredoc; then
         danger=''
-        NEEDS_ASK=1
+        need_ask
     fi
 
     if [[ $strict -eq 0 ]]; then
@@ -406,17 +425,17 @@ classify_from() {
         # `timeout 60 git -c remote.origin.mirror=true push origin` が無出力になる。ask 止まりなので
         # deny は増えない。`-c push.autoSetupRemote=true` のような無害な設定は巻き込まない。
         [[ -n "$danger" || $expansion -eq 1 || $variable_argument -eq 1 || $config_danger -eq 1 ||
-            $GIT_CONFIG_IN_COMMAND -eq 1 ]] && NEEDS_ASK=1
+            $GIT_CONFIG_IN_COMMAND -eq 1 ]] && need_ask
         return 0
     fi
 
-    [[ $config_ask -eq 1 ]] && NEEDS_ASK=1
+    [[ $config_ask -eq 1 ]] && need_ask
 
     # 変数かコマンド置換は、`--force` や `+main` をここに現さずに引数へ運べる(`git -C $r push` の全体オプションも)。
     # 読み切れない push は承認しても中身が見えないので、ask ではなく、値をリテラルで書き直すよう求める deny にする
     # (VARIABLE_TOKEN。理由の文は末尾の判定)。push の segment に限るので、
     # `git commit -m "$(date)" && git push origin x` は無出力のまま。heredoc 演算子より後ろの segment は
-    # 本文の散文でありうるので、危険な綴りと同じく ask 止まりにする。
+    # 本文の散文でありうるので、危険な綴りと同じく heredoc の中の理由として記録する。
     local position=0 variable=''
     while [[ $position -lt $token_count ]]; do
         case "${tokens[$position]}" in
@@ -430,14 +449,14 @@ classify_from() {
     done
     if [[ -n "$variable" ]]; then
         if shell_reader_segment_follows heredoc; then
-            NEEDS_ASK=1
+            need_ask
         elif [[ -z "$VARIABLE_TOKEN" ]]; then
             VARIABLE_TOKEN=$variable
         fi
     fi
     # コマンド全体の token の `GIT_CONFIG*`(GIT_CONFIG_IN_COMMAND を設定するループの説明)。
-    [[ $GIT_CONFIG_IN_COMMAND -eq 1 ]] && NEEDS_ASK=1
-    [[ $expansion -eq 1 ]] && NEEDS_ASK=1
+    [[ $GIT_CONFIG_IN_COMMAND -eq 1 ]] && need_ask
+    [[ $expansion -eq 1 ]] && need_ask
 
     [[ -n "$danger" && -z "$DANGER_TOKEN" ]] && DANGER_TOKEN=$danger
     return 0
@@ -509,7 +528,7 @@ classify_segment() {
     if [[ $command_word_unreadable -eq 1 ]]; then
         for marked_token in "${tokens[@]}"; do
             if [[ "$marked_token" =~ $PUSH_WORD_RE ]]; then
-                NEEDS_ASK=1
+                need_ask
                 break
             fi
         done
@@ -551,8 +570,13 @@ shell_reader_each_segment classify_segment
 # 同じ行にそろっていれば ask にする。deny にしないのは、PR 本文の散文も同じ形になるため。
 # 同じ行に「git … push」と ` -f ` や ` :x` を含む散文が ask になるのは、受容した誤 ask。
 # deny が決まっていれば ask は出ないので、床を走らせない。
-if [[ -z "$DANGER_TOKEN" && -z "$VARIABLE_TOKEN" ]] && shell_reader_text_floor_matches "$DANGER_TEXT_RE" "$DANGER_FLAG_RE"; then
+# 床の一致が heredoc の本文の中にだけあるかは、最初の heredoc 演算子より前に絞った床で見る。
+if [[ -z "$DANGER_TOKEN" && -z "$VARIABLE_TOKEN" && $ASK_OUTSIDE_HEREDOC -eq 0 ]] &&
+    shell_reader_text_floor_matches "$DANGER_TEXT_RE" "$DANGER_FLAG_RE"; then
     NEEDS_ASK=1
+    if shell_reader_text_floor_matches --before-heredoc "$DANGER_TEXT_RE" "$DANGER_FLAG_RE"; then
+        ASK_OUTSIDE_HEREDOC=1
+    fi
 fi
 
 # 判定の強さは 方針の deny > 書き直しを求める deny > ask。deny はどちらも承認では通らないので、書き直した
@@ -567,8 +591,13 @@ if [[ -n "$VARIABLE_TOKEN" ]]; then
     exit 0
 fi
 
-if [[ $NEEDS_ASK -eq 1 ]]; then
+if [[ $NEEDS_ASK -eq 1 && $ASK_OUTSIDE_HEREDOC -eq 1 ]]; then
     command_guard_emit ask "$ASK_REASON"
+    exit 0
+fi
+
+if [[ $NEEDS_ASK -eq 1 ]]; then
+    command_guard_emit deny "git-push-guard: 書き直しを求めます(このコマンドを禁じる方針ではありません)。確認が要る理由が heredoc(\`<<\`)の本文か、その後ろにだけあります。このフックは heredoc の本文がどこで終わるかを読めないので、本文を Write ツールでファイルに書き、そのファイルを渡す形にしてください(\`git commit -F <file>\`、\`python3 <file>\`、\`gh pr create --body-file <file>\`)。heredoc の後ろに続けていたコマンドは別の呼び出しにします。"
     exit 0
 fi
 

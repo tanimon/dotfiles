@@ -42,6 +42,10 @@ _shell_reader_flush() {
 #   SHELL_READER_PROCESS_SUBSTITUTION  引用符の外に `<(` / `>(` か、語頭の `=(`(zsh の一時ファイル
 #                                 版)がある。`)` の後ろは外側のコマンドの引数の続きだが、token 列では
 #                                 別の segment に見える
+#   SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC  そのプロセス置換のどれかが、最初の heredoc 演算子
+#                                 (shell_reader_segment_follows の heredoc)より前にある。heredoc 演算子が
+#                                 無ければ PROCESS_SUBSTITUTION と同じ。後ろにしか無いものは heredoc の本文
+#                                 (JS の `=>(` など)でありうる
 # token についての印(展開・redirect 演算子)と位置の事実(heredoc・置換)は global ではなく、
 # shell_reader_token_has_mark と shell_reader_segment_follows で問い合わせる。
 # flag は呼び出し側(各フック)だけが読むので、lib 単体の shellcheck には未使用に見える。
@@ -71,6 +75,7 @@ shell_reader_read() {
     SHELL_READER_SEP_IN_INPUT=0
     SHELL_READER_UNCLOSED_QUOTE=0
     SHELL_READER_PROCESS_SUBSTITUTION=0
+    SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC=0
 
     if [[ $length -gt $SHELL_READER_MAX_LENGTH ]]; then
         SHELL_READER_TOO_LONG=1
@@ -83,7 +88,7 @@ shell_reader_read() {
 
     # current_quoted: 今の語に引用符か backslash が含まれる。`"2">x` / `\2>x` の 2 は fd ではなく
     # 引数(bash・zsh で実測)なので、fd の数字として読むのは引用されていない数字だけにする。
-    local index character quote='' ansi_c=0 current='' started=0 current_glob=0 current_quoted=0 operator
+    local index character quote='' ansi_c=0 current='' started=0 current_glob=0 current_quoted=0 operator process_substitution
     # after_dollar: 直前に読んだのが引用符の外の単独の `$`(`$$` と `$'` を除く)。次の `(` が置換を開く。
     # bash も zsh も行継続を語の読み取りより先に消すので(`$\⏎(…)` も置換)、行継続ではこの状態を保つ。
     local after_dollar=0 previous_dollar
@@ -226,11 +231,16 @@ shell_reader_read() {
             # `git push origin <(echo) --force` の `--force` は git の引数だが、`(` と `)` で
             # 区切ると別の segment に見える。区切りは変えずに flag で知らせる。
             if [[ "$character" == '(' && $index -gt 0 ]]; then
-                case "${s:index-1:1}" in '<' | '>') SHELL_READER_PROCESS_SUBSTITUTION=1 ;; esac
+                process_substitution=0
+                case "${s:index-1:1}" in '<' | '>') process_substitution=1 ;; esac
                 # zsh の `=(…)` も同じ(一時ファイル名に置き換わる)。語頭の `=` に限る —
                 # `x=(a b)` は配列の代入で、語は `x=` になる。
                 if [[ "$current" == '=' && $current_quoted -eq 0 ]]; then
+                    process_substitution=1
+                fi
+                if [[ $process_substitution -eq 1 ]]; then
                     SHELL_READER_PROCESS_SUBSTITUTION=1
+                    [[ $_SHELL_READER_FIRST_HEREDOC -lt 0 ]] && SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC=1
                 fi
             fi
             _shell_reader_flush
@@ -497,6 +507,12 @@ _shell_reader_any_line_matches() {
 
 # 直前の shell_reader_read が読んだコマンドの字面の床(GLOSSARY の Text Floor)。reader が bash と同期を外しうる部分を対象に、
 # $1 以降の正規表現(POSIX ERE)すべてに一致する行が 1 つでもあれば 0、無ければ 1 を返す。
+# 先頭の引数が `--before-heredoc` なら、対象を最初の heredoc 演算子より前に絞る: 演算子(segment_follows の heredoc)
+# より後ろの token を外し、残りの token と長さ超過のときのコマンド全体は、それぞれの中の最初の `<<` で切る。
+# 引用符を読まずに字面で切るので、引用符の中の `"$(cat <<'EOF' … )"` の本文も外れる。here-string の `<<<` でも
+# 切るが、一致が本文の中にだけあるかを呼び出し側が知るためのもので、絞ると一致は減る向きにしか動かない。
+# 長さ超過のコマンド全体は awk で切る(bash 3.2 の `${s%%'<<'*}` は長さの二乗で、1 MB に 9 秒かかった)。token は
+# 合わせて上限の 8 KB 以下なので bash で切る。
 # 正規表現(= 判定)は呼び出し側が渡す。一致しても読み切れないという意味しかないので、呼び出し側は
 # deny ではなく ask にする(散文の PR 本文も同じ形になる)。
 #
@@ -515,13 +531,27 @@ _shell_reader_any_line_matches() {
 # 入力で awk / tr を fork するので、token ごとに通すと `"$'"` を 1000 個並べただけで秒単位になり、
 # フックの timeout(5 秒)を越えると判定なし = フェイルオープンになる。
 shell_reader_text_floor_matches() {
+    local before_heredoc=0 count=${#SHELL_READER_TOKENS[@]}
+    if [[ "${1:-}" == --before-heredoc ]]; then
+        before_heredoc=1
+        shift
+        [[ $_SHELL_READER_FIRST_HEREDOC -ge 0 ]] && count=$_SHELL_READER_FIRST_HEREDOC
+    fi
     if [[ $SHELL_READER_TOO_LONG -eq 1 ]]; then
-        _shell_reader_any_line_matches "$_SHELL_READER_TOO_LONG_INPUT" "$@"
+        local whole=$_SHELL_READER_TOO_LONG_INPUT cut
+        # 切れなければ切らずに読む(一致が増える向き)。awk は入力を読み切るので、パイプの左側は SIGPIPE で止まらない。
+        if [[ $before_heredoc -eq 1 ]] &&
+            cut=$(printf '%s\n' "$whole" | awk '!done { i = index($0, "<<"); if (i) { print substr($0, 1, i - 1); done = 1 } else print }'); then
+            whole=$cut
+        fi
+        _shell_reader_any_line_matches "$whole" "$@"
         return
     fi
-    [[ ${#SHELL_READER_TOKENS[@]} -eq 0 ]] && return 1
-    local token text='' after_substitution=0 included=0
-    for token in "${SHELL_READER_TOKENS[@]}"; do
+    [[ $count -eq 0 ]] && return 1
+    local token text='' after_substitution=0 included=0 position=0
+    while [[ $position -lt $count ]]; do
+        token=${SHELL_READER_TOKENS[$position]}
+        position=$((position + 1))
         included=0
         case "$token" in *\$\(* | *\$\{* | *\`*) after_substitution=1 ;; esac
         if [[ $after_substitution -eq 1 ]]; then
@@ -530,12 +560,16 @@ shell_reader_text_floor_matches() {
             case "$token" in *'$'* | *'`'* | *$'\n'*) included=1 ;; esac
         fi
         if [[ $included -eq 1 ]]; then
+            [[ $before_heredoc -eq 1 ]] && token=${token%%'<<'*}
             text+=$token$'\n'
         fi
     done
-    # 閉じない引用符の最後の token は、上で足していなければ足す(同じ token を 2 回正規化しない)。
-    if [[ $SHELL_READER_UNCLOSED_QUOTE -eq 1 && $included -eq 0 ]]; then
-        text+=${SHELL_READER_TOKENS[${#SHELL_READER_TOKENS[@]} - 1]}$'\n'
+    # 閉じない引用符の最後の token は、上で足していなければ足す(同じ token を 2 回正規化しない)。heredoc 演算子が
+    # あれば最後の token はその後ろなので、--before-heredoc では足さない。
+    if [[ $SHELL_READER_UNCLOSED_QUOTE -eq 1 && $included -eq 0 && $count -eq ${#SHELL_READER_TOKENS[@]} ]]; then
+        token=${SHELL_READER_TOKENS[$count - 1]}
+        [[ $before_heredoc -eq 1 ]] && token=${token%%'<<'*}
+        text+=$token$'\n'
     fi
     [[ -n "$text" ]] || return 1
     _shell_reader_any_line_matches "$text" "$@"

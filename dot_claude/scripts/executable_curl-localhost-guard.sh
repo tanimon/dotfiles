@@ -14,6 +14,8 @@
 #   ask         — curl を実行しうる token があり、宛先がループバックだけだと示せないとき
 #                 (読み切れない綴り・curlrc・未知の flag やパイプ先・ループバック以外の宛先)、
 #                 または reader が 1 token に飲み込んだ curl が字面の床に一致したとき
+#   deny        — ask の理由が最初の heredoc 演算子より後ろ(本文の行か、本文の後ろのコマンド)にだけあるとき。
+#                 本文をファイルに書く形への書き直しを求める(承認しても本文と実際のコマンドを読み分けられないため)
 #   (no output) — curl を実行しうる token が無く字面の床にも一致しないか、すべての segment が
 #                 ループバック宛だけの curl か INERT_COMMANDS(`echo curl`・`grep -rn curl …` も含む)。
 #                 classifier が判定する
@@ -61,10 +63,12 @@ fi
 # 扱いは segment の走査(classify_segment)の前の判定で決める。
 command_guard_start --name curl-localhost-guard --verb "$COMMAND_GUARD_VERB" --on-unreadable ask \
     --lib shell-reader.bash \
-    --require 'shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_text_floor_matches'
+    --require 'shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_segment_follows shell_reader_text_floor_matches'
 # command_guard_start から戻った時点で、COMMAND(.tool_input.command。動詞に一致する)と jq が使える。
 
 ASK_REASON='curl-localhost-guard: 宛先がループバック(localhost / 127.0.0.0/8 / [::1])だけだと確認できないため、承認が必要です。無人の実行(claude -p)では承認する人がいないため、この確認は拒否として返り、この curl は実行されません。'
+# shellcheck disable=SC2016 # 理由の文のバッククォートは文字
+HEREDOC_REASON='curl-localhost-guard: 書き直しを求めます(このコマンドを禁じる方針ではありません)。確認が要る理由が heredoc(`<<`)の本文か、その後ろにだけあります。このフックは heredoc の本文がどこで終わるかを読めないので、本文を Write ツールでファイルに書き、そのファイルを渡す形にしてください(`python3 <file>`、`git commit -F <file>`、`gh pr create --body-file <file>`)。heredoc の後ろに続けていたコマンドは別の呼び出しにします。'
 
 # curl は引数を見る前に curlrc を読み、`proxy = …` の 1 行でループバック URL が任意のホストへ
 # 振り替わる。`--resolve` / `--connect-to` / `-x` を綴りで落としても、コマンド文字列に痕跡を
@@ -250,6 +254,11 @@ classify_curl() {
     local count=${#tokens[@]}
     local index=1 token value urls=0 rc
 
+    # 情報を出すだけの綴りは、ほかに引数が無ければ通信しない(`curl --version | head -1`)。
+    if [[ $count -eq 2 ]]; then
+        case "${tokens[1]}" in --version | -V | --help | -h | --manual | -M) return 0 ;; esac
+    fi
+
     while [[ $index -lt $count ]]; do
         token=${tokens[$index]}
 
@@ -359,7 +368,17 @@ INERT_COMMANDS='jq head tail cat wc grep egrep fgrep uniq tr cut column echo pri
 
 # 1 segment を分類する。コマンド全体をプロンプトに残すべきときは非 0。
 # reader が segment ごとに呼ぶ(引数が segment の token)。
+# 非 0 を返すときは、その segment が最初の heredoc 演算子より前にあるかを FAILED_SEGMENT_BEFORE_HEREDOC に残す。
+FAILED_SEGMENT_BEFORE_HEREDOC=0
 classify_segment() {
+    if ! classify_segment_tokens "$@"; then
+        shell_reader_segment_follows heredoc || FAILED_SEGMENT_BEFORE_HEREDOC=1
+        return 1
+    fi
+    return 0
+}
+
+classify_segment_tokens() {
     # 語頭の `=` は zsh の EQUALS(`=curl` は PATH 上の curl)。外して同じ判定に掛ける。
     local segment=("$@") binary=${1#=} index
     # 関数を token ごとに呼ぶので、位置引数を空にする(shell_reader_each_segment のコメントを参照)。
@@ -472,6 +491,8 @@ marked_token_can_be_curl() {
 # する。`test/curl-*.bats` のように curl を含んでも curl にはなりえない glob は巻き込まない。
 # 受容した誤 ask: `ls docs/*curl*` のように、basename が curl になりうる glob を引数に書いたもの。
 # shell_reader_each_segment の callback。curl を実行しうる token を見つけたら 1 を返して走査を止める。
+# 見つけた segment が最初の heredoc 演算子より前にあれば CURL_BEFORE_HEREDOC を立てる(segment は前から順に来るので、
+# 最初に見つけた segment で決まる)。
 segment_can_run_curl() {
     local tokens=("$@") index token
     # 関数を token ごとに呼ぶので、位置引数を空にする(shell_reader_each_segment のコメントを参照)。
@@ -479,10 +500,14 @@ segment_can_run_curl() {
     for ((index = 0; index < ${#tokens[@]}; index++)); do
         token=${tokens[$index]#\`}
         token=${token#=}
-        [[ "${token##*/}" == "curl" ]] && return 1
+        if [[ "${token##*/}" == "curl" ]]; then
+            shell_reader_segment_follows heredoc || CURL_BEFORE_HEREDOC=1
+            return 1
+        fi
         case "$token" in
         *curl*)
             if shell_reader_token_has_mark "$index" brace glob && marked_token_can_be_curl "$token"; then
+                shell_reader_segment_follows heredoc || CURL_BEFORE_HEREDOC=1
                 return 1
             fi
             ;;
@@ -491,18 +516,27 @@ segment_can_run_curl() {
     return 0
 }
 CURL_PRESENT=0
+CURL_BEFORE_HEREDOC=0
 shell_reader_each_segment segment_can_run_curl || CURL_PRESENT=1
+
+# ask の理由と、そのどれかが最初の heredoc 演算子より前(heredoc の外)にあるか。理由が heredoc 演算子より後ろ(本文の
+# 行か、本文の後ろのコマンド)にだけあれば、ask ではなく本文をファイルに書く形への書き直しを求める deny にする
+# (HEREDOC_REASON)。deny は承認では通らず、書き直したコマンドがもう一度このフックを通るので、判定は緩まない。
+# curl を実行しうる token が heredoc 演算子より後ろにしか無ければ、curl を読み切れない理由(下の flag・segment の走査)は
+# すべて heredoc の中の理由になる。位置を持たない理由(curlrc・番兵・展開の flag・閉じない引用符)は、curl が heredoc の
+# 外にあれば外の理由として数える。プロセス置換は reader が最初の heredoc 演算子より前にあるかを返す。
+NEEDS_ASK=0
+ASK_OUTSIDE_HEREDOC=0
 
 # reader が読み切れない部分(引用符の中の置換に埋まった curl、heredoc やコメントに飲み込まれた行、閉じていない
 # 引用符、長さ超過のコマンド全体。対象は lib の shell_reader_text_floor_matches)で、curl がコマンドの位置に
-# あれば ask にする。
+# あれば ask にする。一致が heredoc の本文の中にだけあるかは、最初の heredoc 演算子より前に絞った床で見る。
 # 受容した誤 ask: 置換より後ろの引用符付きの引数が `curl ` で始まるもの(`-m "$(date)" -m "curl …"`)。
 if shell_reader_text_floor_matches "(${CURL_LINE_RE})|(${CURL_FIND_EXEC_RE})"; then
-    command_guard_emit ask "$ASK_REASON"
-    exit 0
-fi
-if [[ $CURL_PRESENT -eq 0 ]]; then
-    exit 0
+    NEEDS_ASK=1
+    if shell_reader_text_floor_matches --before-heredoc "(${CURL_LINE_RE})|(${CURL_FIND_EXEC_RE})"; then
+        ASK_OUTSIDE_HEREDOC=1
+    fi
 fi
 
 # 変数・置換は宛先を運べる(代入の前置は `http_proxy` で URL を外へ振り替えられる)、
@@ -519,25 +553,40 @@ fi
 # (`printf 'proxy = …' > ~/.curlrc; curl http://localhost/`。printf は INERT_COMMANDS)。
 # そこで curlrc を名指す token があれば、存在するのと同じに扱う。
 # 改行を含む token は classify_segment が同じく読み切れないとして扱う。
-for token in "${SHELL_READER_TOKENS[@]}"; do
-    case "$token" in *curlrc*)
-        CURLRC_PRESENT=1
-        break
-        ;;
-    esac
-done
-if [[ $CURLRC_PRESENT -eq 1 || $SHELL_READER_EXPANSION -eq 1 ||
-    $SHELL_READER_SEP_IN_INPUT -eq 1 || $SHELL_READER_WORD_MULTIPLIER -eq 1 ||
-    $SHELL_READER_UNCLOSED_QUOTE -eq 1 || $SHELL_READER_PROCESS_SUBSTITUTION -eq 1 ]]; then
-    command_guard_emit ask "$ASK_REASON"
-    exit 0
+if [[ $CURL_PRESENT -eq 1 ]]; then
+    for token in "${SHELL_READER_TOKENS[@]}"; do
+        case "$token" in *curlrc*)
+            CURLRC_PRESENT=1
+            break
+            ;;
+        esac
+    done
+    if [[ $CURLRC_PRESENT -eq 1 || $SHELL_READER_EXPANSION -eq 1 ||
+        $SHELL_READER_SEP_IN_INPUT -eq 1 || $SHELL_READER_WORD_MULTIPLIER -eq 1 ||
+        $SHELL_READER_UNCLOSED_QUOTE -eq 1 ]]; then
+        NEEDS_ASK=1
+        [[ $CURL_BEFORE_HEREDOC -eq 1 ]] && ASK_OUTSIDE_HEREDOC=1
+    fi
+    if [[ $SHELL_READER_PROCESS_SUBSTITUTION -eq 1 ]]; then
+        NEEDS_ASK=1
+        [[ $CURL_BEFORE_HEREDOC -eq 1 && $SHELL_READER_PROCESS_SUBSTITUTION_BEFORE_HEREDOC -eq 1 ]] && ASK_OUTSIDE_HEREDOC=1
+    fi
+
+    # すべての segment がループバック宛の curl か INERT_COMMANDS なら無出力(classifier が判定する)。
+    # curl がコマンドの位置に無くても、すべての segment が INERT_COMMANDS なら curl は実行されない
+    # (`grep -rn curl dot_claude/`、`echo curl`)ので無出力にする。`xargs curl` や `find … -exec curl` は
+    # xargs / find が INERT_COMMANDS に無いので、classify_segment が 1 を返して ask になる。
+    # 走査は最初に読み切れなかった segment で止まる。segment は前から順に来るので、その segment が heredoc 演算子より
+    # 前になければ、前にある segment はすべて読み切れている。
+    if [[ $ASK_OUTSIDE_HEREDOC -eq 0 ]] && ! shell_reader_each_segment classify_segment; then
+        NEEDS_ASK=1
+        [[ $CURL_BEFORE_HEREDOC -eq 1 && $FAILED_SEGMENT_BEFORE_HEREDOC -eq 1 ]] && ASK_OUTSIDE_HEREDOC=1
+    fi
 fi
 
-# すべての segment がループバック宛の curl か INERT_COMMANDS なら無出力(classifier が判定する)。
-# curl がコマンドの位置に無くても、すべての segment が INERT_COMMANDS なら curl は実行されない
-# (`grep -rn curl dot_claude/`、`echo curl`)ので無出力にする。`xargs curl` や `find … -exec curl` は
-# xargs / find が INERT_COMMANDS に無いので、classify_segment が 1 を返して ask になる。
-if ! shell_reader_each_segment classify_segment; then
+if [[ $NEEDS_ASK -eq 1 && $ASK_OUTSIDE_HEREDOC -eq 1 ]]; then
     command_guard_emit ask "$ASK_REASON"
+elif [[ $NEEDS_ASK -eq 1 ]]; then
+    command_guard_emit deny "$HEREDOC_REASON"
 fi
 exit 0
