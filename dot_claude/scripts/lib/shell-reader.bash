@@ -37,6 +37,9 @@ _shell_reader_flush() {
 #   SHELL_READER_TOO_LONG         上限超過。token は空
 #   SHELL_READER_EXPANSION        $ かバッククォートがある(引用符の中も含む)
 #   SHELL_READER_WORD_MULTIPLIER  引用符の外の { } *(シェルの展開で単語数が変わる)
+#   SHELL_READER_BRACE            引用符の外の { か } がある。reader は記号を捨てて単語を区切るので、bash が
+#                                 語として渡す単独の `{`(`curl -o { -d@file URL` の `-o` の値)も token に残らず、
+#                                 後ろの token の位置が bash の引数とずれる
 #   SHELL_READER_SEP_IN_INPUT     番兵の byte が入力にある
 #   SHELL_READER_UNCLOSED_QUOTE   引用符が閉じないまま終わった
 #   SHELL_READER_PROCESS_SUBSTITUTION  引用符の外に `<(` / `>(` か、語頭の `=(`(zsh の一時ファイル
@@ -72,6 +75,7 @@ shell_reader_read() {
     SHELL_READER_TOO_LONG=0
     SHELL_READER_EXPANSION=0
     SHELL_READER_WORD_MULTIPLIER=0
+    SHELL_READER_BRACE=0
     SHELL_READER_SEP_IN_INPUT=0
     SHELL_READER_UNCLOSED_QUOTE=0
     SHELL_READER_PROCESS_SUBSTITUTION=0
@@ -154,6 +158,7 @@ shell_reader_read() {
             # の `--force` を読めるようにするため。
             _shell_reader_flush
             SHELL_READER_WORD_MULTIPLIER=1
+            SHELL_READER_BRACE=1
             # 展開の結果として危険な語が生まれうる(`{main,--force}` や `-{f..f}` は `--force` / `-f` に
             # なる)ので、どの segment に展開があるかを塞ぐ側が知れるように位置を残す。
             # bash は後ろが空白の `{` を展開しない(グループの `{ … ; }`)。

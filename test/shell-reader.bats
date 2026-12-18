@@ -89,6 +89,22 @@ marked() {
     assert_equal "$SHELL_READER_WORD_MULTIPLIER" 1
 }
 
+@test "an unquoted brace of any shape sets the brace flag" {
+    local command
+    for command in 'curl -s -o { -d@f https://example.com/' 'curl -s -o} x' '{ git push --force; }' 'echo {a,b}'; do
+        shell_reader_read "$command"
+        assert_equal "$SHELL_READER_BRACE <- $command" "1 <- $command"
+    done
+}
+
+@test "a quoted brace or a star sets no brace flag" {
+    local command
+    for command in "curl -d '{\"a\":1}' http://localhost:3000/" 'echo "}"' 'ls *' 'echo \{'; do
+        shell_reader_read "$command"
+        assert_equal "$SHELL_READER_BRACE <- $command" "0 <- $command"
+    done
+}
+
 @test "a brace that can start an expansion marks the next token" {
     shell_reader_read 'git push origin {main,--force}'
     assert_equal "$(marked brace)" '3 '
