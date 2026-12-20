@@ -40,8 +40,8 @@
 # 処理はすべて main の中に置く。bash はスクリプトを実行しながら読むので、包まない形では、同じ inode への
 # 書き換え(追記・上書き)の内容が実行中の run の残りの部分で動く(このファイルは抽出と選別の claude が
 # 書ける)。main の定義は呼ぶ前に最後まで読まれるので、run は起動時の内容で最後まで動く。main が戻った後に
-# このファイルの続きを読まない理由は、ファイル末尾の main の呼び出しのコメント。書き換え方ごとの実測と
-# 塞いでいない範囲は .claude/rules/harness-weekly.md
+# このファイルの続きを読まない理由は、ファイル末尾の main の呼び出しのコメント。書き換え方ごとの実測は
+# docs/solutions/developer-experience/harness-weekly-job-measurements.md、塞いでいない範囲は .claude/rules/harness-weekly.md
 set -euo pipefail
 
 main() {
@@ -545,7 +545,7 @@ ${WRITE_RULE}
 
 # main の呼び出しと exit を 1 つのグループにするのは、bash がグループを閉じるまで読んでから実行し、main が
 # 戻った後にこのファイルの続きを読まないため。main を条件の文脈(`main || …` や `if main`)で呼ぶと、
-# main の中で set -e が効かなくなる
+# main の中で set -e が効かなくなる。1 行の `main "$@"; exit` は shfmt が 2 行に割るので、グループで包む
 {
     main "$@"
     exit
