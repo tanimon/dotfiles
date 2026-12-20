@@ -32,25 +32,12 @@ When adding or modifying managed files, choose the right chezmoi pattern:
 - See `dot_config/karabiner/modify_karabiner.json` for a well-documented example of partial JSON management
 - Never target a path that may be a symlink managed outside this repo (e.g. `~/.claude.json`, which nono re-links to its real file (`~/.claude/.claude.json` on nono 0.79.0, not re-measured on 0.81.0) on every `nono run --profile claude-seal`; the topology has changed before, so check it with `ls -la` before relying on it) — chezmoi reads through the symlink for stdin but writes a plain file back, silently deleting the symlink. 管理が要るなら symlink ではなく実体を target し、symlink を `.chezmoiignore` に入れる。`~/.claude.json` は chezmoi で管理しないので、symlink と実体の**両方**を `.chezmoiignore` に入れる(前者だけでは一括 add が実体を拾う)。
 
-## Template Syntax
-
-- `.tmpl` files use Go template syntax: `{{ .chezmoi.homeDir }}`, `{{ .profile }}`
-- To output literal template delimiters, use: `{{ "{{ .chezmoi.homeDir }}" }}`
-- `chezmoi add --autotemplate` over-substitutes `:` and `/` in JSON — use `chezmoi add --template` + manual `sed` for homeDir substitution
-
 ## `chezmoi diff` の読み方
 
 - **`chezmoi diff` の出力に `diff --git` ヘッダは無い。** このマシンの chezmoi は `[diff] command` が `chezmoi-json-diff`
   (`diff -u --label`)なので、`chezmoi diff | grep '^diff --git'` は差分があっても 0 件になる。apply で変わるファイルの一覧は
   `chezmoi status` で見て、差分の中身は `chezmoi diff` をそのまま読む。chezmoi-json-diff は JSON のキーの並びとファイルモードの差を
   出さないので、status に載っても diff が空のファイルがある(apply でバイト列やモードは変わる)。
-
-## .chezmoiignore Gotchas
-
-- `*.txt` at root level does NOT match nested paths like `.config/gh/extensions.txt`
-- Use `**/*.txt` for recursive matching
-- Always verify with `chezmoi managed --source "$(pwd)" | grep <pattern>` after adding entries(`--source` が無いと worktree からは main の source を見る)
-- New repo-only files (docs, scripts, CI) must be added to `.chezmoiignore`
 
 ## Declarative Sync Pattern
 

@@ -6,7 +6,7 @@
 
 **Skill/plugin management via native Claude Code marketplace** — Skills and plugins are managed by Claude Code's own plugin/marketplace mechanism, not APM, because only it provides per-plugin Skill namespacing (`plugin:skill` invocation names, e.g. `/commit-commands:commit`) — APM deploys all Skills flatly to `~/.claude/skills/<name>/SKILL.md` regardless of how the dependency is declared (git shorthand or marketplace form), so it can't provide this namespacing; only Claude Code's native plugin loader (which keeps each plugin's Skills under its own `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/skills/`) does. `dot_claude/settings.json.tmpl` declares `enabledPlugins` (which plugins are on) and `extraKnownMarketplaces` (which marketplace repos are known) directly — both chezmoi-owned, declarative. There is deliberately **no automation** for marketplace registration: `extraKnownMarketplaces` alone does not fetch/clone a marketplace, so on a new machine you must run `claude plugin marketplace add <owner/repo>` once per `github`-source marketplace listed in `extraKnownMarketplaces` before `enabledPlugins` entries can resolve — this manual step was accepted as a tradeoff for keeping the mechanism to a single file. Accepted risk: if a marketplace or plugin is renamed upstream, the `plugin@marketplace` key in `enabledPlugins` silently stops matching and the plugin stops loading with no error (see the Known Pitfalls entry "Plugin marketplace renames silently break `enabledPlugins`") — re-running is what surfaces it. `nono@nolabs-ai` is a special case: the nono pack registers its own marketplace as a local `directory` source (not a GitHub repo) as a side effect of `nono pull`/`nono update`, so it has no corresponding `extraKnownMarketplaces` entry — only the `enabledPlugins` flag is chezmoi-managed for it (see the comment above that key in `settings.json.tmpl`). MCP servers stay on APM (`dot_apm/apm.yml`'s `dependencies.mcp`, see above).
 
-**Declarative gh extension sync** — `dot_config/gh/extensions.txt` lists gh extensions (one `owner/repo` per line). `run_onchange_after_install-gh-extensions.sh.tmpl` installs them when the list changes. `scripts/update-gh-extensions.sh` regenerates the list from `gh extension list`. Note: `gh extension list` is tab-delimited — use `awk -F'\t'` to parse.
+**Declarative gh extension sync** — `dot_config/gh/extensions.txt` lists gh extensions (one `owner/repo` per line). `run_onchange_after_install-gh-extensions.sh.tmpl` installs them when the list changes. `scripts/update-gh-extensions.sh` regenerates the list from `gh extension list`.
 
 **リポジトリの場所ベースの gitignore 切り替え(includeIf)** — Working Document(`docs/superpowers/` など)を仕事リポジトリでは除外し個人リポジトリでだけ commit する仕組みと不採用案は、`.claude/rules/gitignore-includeif.md`(関連ファイルを扱うときだけ読み込まれる)にある。
 
@@ -26,9 +26,8 @@
 (`security-alerts.yml`) ends with an `if: failure()` step calling the local composite
 action `.github/actions/harness-issue-alert`, which creates (or comments on) an issue
 deduplicated by exact title. This prevents silent scheduled failures (an expired
-`CLAUDE_CODE_OAUTH_TOKEN` once caused 401 failures for a month unnoticed). Any new
-scheduled workflow must include the same step; the alerting steps need `issues: write`
-permission.
+`CLAUDE_CODE_OAUTH_TOKEN` once caused 401 failures for a month unnoticed). この step か `issues: write` の無い
+定期実行の workflow は `just check-conventions` が落とす。
 
 **Harness self-improvement loop** — Local-only, PR-gated. A SessionEnd hook
 (`harness-reflect-trigger.sh`) records substantial sessions (>= 10 assistant turns) to

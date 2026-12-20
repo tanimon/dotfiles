@@ -1,5 +1,5 @@
-# エントリを追加するときは .claude/rules/renovate-external.md の隣接契約
-# (`url = ".../archive/<sha>.tar.gz"` の直後に `# renovate: branch=<branch>`)に従うこと。
+# 各 url は renovate.json の regex manager に当たる形にする(`just check-conventions` が検査する)。
+# エントリの足し方は .claude/rules/renovate-external.md。
 
 # ECC(affaan-m/ECC)から実際に使っているファイルだけを取り込む。plugin 全体(skill 292 /
 # agent 68 / hook 24 系統)は読み込まない。経緯: docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md

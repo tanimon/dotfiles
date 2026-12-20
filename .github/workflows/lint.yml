@@ -300,6 +300,28 @@ jobs:
           pnpm: 'true'
       - run: just test-comment-noise
 
+  check-conventions:
+    name: Check repository conventions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-lint
+      - run: just check-conventions
+
+  test-conventions:
+    name: repository conventions tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-lint
+        with:
+          pnpm: 'true'
+      - run: just test-conventions
+
   check-adr-numbers:
     name: Check ADR numbers
     runs-on: ubuntu-latest
