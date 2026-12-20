@@ -142,6 +142,7 @@ unset すべき変数は `ORCA_PANE_KEY`/`ORCA_AGENT_HOOK_PORT`/`ORCA_AGENT_HOOK
   同じく通ってしまう(bats 1.13.0 で `run bash -c 'echo out; echo diag >&2'` の `lines[1]` が `diag` になることを実測)。
   stdout だけを検査したいときは `run --separate-stderr`(`bats_require_minimum_version 1.5.0` が必要。stderr は
   `$stderr` に入る)を使い、本体を `echo BROKEN` に差し替えて落ちることを一度確かめる。
+
 ### Reference
 
 - `docs/solutions/integration-issues/claude-code-hook-exit-code-and-stderr-semantics.md`

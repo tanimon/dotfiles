@@ -73,11 +73,11 @@ check_bash4_syntax() {
     ((${#shell_files[@]})) || return 0
     report_lines "$(perl -ne '
         next if /^\s*#/;
-        print "$ARGV:$.: [bash4-syntax] mapfile / readarray は bash 3.2 に無い — while IFS= read -r のループで読む\n"
+        print "$ARGV:$.: [bash4-syntax] mapfile・readarray は bash 3.2 に無い — while IFS= read -r のループで読む\n"
             if /(^|[\s;&|(])(mapfile|readarray)(\s|$)/;
         print "$ARGV:$.: [bash4-syntax] 連想配列は bash 3.2 に無い — case か、キーと値の 2 本の配列で書く\n"
             if /(^|[\s;&|(])(declare|local|typeset)\s+-[A-Za-z]*A/;
-        print "$ARGV:$.: [bash4-syntax] \${var^^} / \${var,,} は bash 3.2 に無い — tr で変換する\n"
+        print "$ARGV:$.: [bash4-syntax] \x24{var^^}・\x24{var,,} は bash 3.2 に無い — tr で変換する\n"
             if /\$\{[A-Za-z_][A-Za-z0-9_]*(\^\^?|,,?)\}/;
         close ARGV if eof;
     ' -- "${shell_files[@]}")"

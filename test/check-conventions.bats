@@ -268,3 +268,10 @@ EOF
     run scan
     assert_success
 }
+
+@test "検査のスクリプト自身は自分の規約の照合パターンに当たらない" {
+    cp "$SCRIPT" "$REPO/check-conventions.sh"
+    git -C "$REPO" add check-conventions.sh
+    run scan
+    assert_success
+}
