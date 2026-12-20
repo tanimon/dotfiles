@@ -66,12 +66,12 @@
 * 200 32768
 skill:* 500 15000
 
-AGENTS.md 200 40569
-CLAUDE.md 215 39110
-.claude/rules/shell-scripts.md 221 11866
+AGENTS.md 196 39957
+CLAUDE.md 211 38334
+.claude/rules/shell-scripts.md 147 8313
 dot_claude/scripts/CLAUDE.md 100 10079
-.claude/rules/git-push-guard.md 180 20621
-.claude/rules/curl-localhost-guard.md 207 22214
+.claude/rules/git-push-guard.md 180 20618
+.claude/rules/curl-localhost-guard.md 203 21911
 dot_config/nono/CLAUDE.md 53 41775
 
 render:dot_codex/AGENTS.md.tmpl - 32768

@@ -570,8 +570,9 @@ shell_reader_each_segment classify_segment
 
 # reader が読み切れない部分(引用符の中の置換に埋まった push、PR 本文の heredoc、閉じていない引用符、
 # 長さ超過のコマンド全体。対象は lib の shell_reader_text_floor_matches)に、git・push・危険な綴りが
-# 同じ行にそろっていれば ask にする。deny にしないのは、PR 本文の散文も同じ形になるため。
-# 同じ行に「git … push」と ` -f ` や ` :x` を含む散文が ask になるのは、受容した誤 ask。
+# 同じ行にそろっていれば確認を求める。方針の deny にしないのは、PR 本文の散文も同じ形になるため。一致が heredoc の
+# 本文の中にだけあれば書き直しを求める deny、それ以外(引用符の中の置換など)は ask にする。同じ行に「git … push」と
+# ` -f ` や ` :x` を含む散文がこのどちらかになるのは、受容した誤判定。
 # deny が決まっていれば ask は出ないので、床を走らせない。
 # 床の一致が heredoc の本文の中にだけあるかは、最初の heredoc 演算子より前に絞った床で見る。
 if [[ -z "$DANGER_TOKEN" && -z "$VARIABLE_TOKEN" && $ASK_OUTSIDE_HEREDOC -eq 0 ]] &&

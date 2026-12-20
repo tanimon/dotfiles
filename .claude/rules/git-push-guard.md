@@ -113,8 +113,8 @@ fail-closed 値で、git がコマンドの位置に無い push の変数・コ�
   どの token を対象にするか・照合前の正規化(引用符・backslash・行継続)は reader が受け持つ(`.claude/rules/shell-reader.md`)。
   危険な綴りは token の判定と同じ語彙(スクリプトの「危険な綴りの語彙」の表)から起動時に組み立てる
   (`-c` の値は広い段階)。綴りを足すときは表だけを変える。dashed の `git-push` や `send-pack` の行も見る。
-  `deny` が既に決まっていれば走らせない。散文が同じ形になりうる(PR 本文など)ので `deny` にはせず、
-  同じ行に「git … push」と `-f` や `:x` や `GIT_CONFIG` を含む散文が `ask` になる誤 ask は受容している。
+  `deny` が既に決まっていれば走らせない。散文が同じ形になりうる(PR 本文など)ので方針の `deny` にせず、heredoc の
+  本文だけなら書き直しの `deny`、他は `ask`。「git … push」と `-f` や `:x` や `GIT_CONFIG` を含む散文の誤判定は受容。
   bats は語彙の表を読まず、項目ごとの例を自前の表に持って「素の形」と「`x="$(…)"` の中」を対で固定する。
   長さ超過の入力では、reader が同じ床を生のコマンド全体に当てる(下の上限)。
 - **起動時の約束(lib・起動 module・jq・stdin・`HOME`)は Command Guard の起動 module が持つ**
@@ -156,9 +156,9 @@ fail-closed 値で、git がコマンドの位置に無い push の変数・コ�
 - **残存(受容): 永続した設定。** 同じコマンドや前の呼び出しの `git config remote.origin.mirror true`
   (や `remote.<name>.push=+…`)の後の素の push は無出力。読むのはコマンド文字列だけで、リポジトリの
   設定は読まない。
-- **残存(受容): `$(…)` の後ろの危険な綴りは `ask` 止まり。** reader は `$(` で segment を切るので、
-  `git push origin $(git branch --show-current) --force` の `--force` は push の segment に入らない
-  (push の segment の `$` で `ask` にはなる)。`deny` にするには reader が置換の入れ子を追う必要がある。
+- **`$(…)` の後ろの危険な綴り。** reader は `$(` で segment を切るので、
+  `git push origin $(git branch --show-current) --force` の `--force` は push の segment に入らない(`$` で
+  書き直しの `deny` にはなる)。方針の `deny` には reader が置換の入れ子を追う必要がある。
 - **残存(受容): zsh のグロブのグループ・修飾子 `(…)`。** reader は語の途中の `(` を segment の区切りに読むので、
   `git push origin HEAD:main README.md(e:'reply=(-f)':)` や、cwd に `-f` があるときの `-(f)(N)` / `(-f|zz)` は
   `-f` が push の segment に入らず無出力になる(実 zsh で force push を確認)。修飾子の `e:'…':` / `+…` は

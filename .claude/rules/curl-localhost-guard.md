@@ -54,7 +54,7 @@ token が無い」ように見えて無出力になっていた(`Bash(curl:*)` �
 対象の行のコマンドの位置(行頭か `;&|(` / バッククォートの直後。前置詞・キーワード・`\curl`・パスの前置・コマンドの前の
 redirect を許す)に `curl` があれば `ask` にする。同じ位置の `find … -exec curl` も拾う。許す語と理由、受容した残存
 (`ssh <host> curl`・`-okdir`)は `CURL_LINE_RE` / `CURL_FIND_EXEC_RE` のコメント。長さ超過の入力では reader が同じ床を
-生のコマンド全体に当てる。受容した誤 ask: heredoc や置換の中の散文で、同じ位置に `curl ` を置いたもの
+生のコマンド全体に当てる。受容した誤判定: 同じ位置に `curl ` を置いた散文は、置換の中なら `ask`、heredoc の本文なら書き直しを求める `deny` になる
 (Markdown のコードスパン `` `curl …` ``、`parallel で curl` のように前置詞で始まる行を含む)。`UNCLOSED_QUOTE` を一律に `ask` に
 する案は採らない — `*curl*` の早期終了を通った、`don't` を含む PR 本文の heredoc がすべて `ask` になる。
 
