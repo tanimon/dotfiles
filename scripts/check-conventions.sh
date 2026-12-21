@@ -43,12 +43,13 @@ report() {
     violations=$((violations + 1))
 }
 
-# 判定の道具が書いた出力(1 行 1 違反)を report に流す
+# 判定の道具が書いた出力(1 行 1 違反)を report に流す。同じ行にある同じ違反(1 行で 2 回読む $CLAUDE_FILE など)は 1 件にする
 report_file() {
     local line
+    awk '!seen[$0]++' "$1" >"$1.unique" || die "awk が失敗した"
     while IFS= read -r line || [[ -n $line ]]; do
         report "$line"
-    done <"$1"
+    done <"$1.unique"
 }
 
 # NUL 区切りで読むのは、非 ASCII や空白や改行を含むパスを、git の引用(core.quotePath)を通さずに読むため
