@@ -1,4 +1,4 @@
-# 描画の module(scripts/chezmoi-render.bash)の、bats suite 用の adapter。
+# 描画の module(scripts/chezmoi-render.bash)の、bats suite 用の adapter。set は呼び出し側に従う(bats が決める)。
 # 写しの置き場所として BATS_RUN_TMPDIR を渡して初期化するだけで、描画・Machine Profile の一覧・chezmoi の解決は module が持つ。
 # 写しは bats の実行 1 回につき 1 つで、suite と test のあいだで共有する。
 #

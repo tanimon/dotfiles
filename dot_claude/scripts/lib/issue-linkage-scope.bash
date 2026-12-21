@@ -2,7 +2,7 @@
 # issue-linkage スキルとガードの適用範囲を判定する。範囲は、gh が作成先にするリポジトリの owner の許可リストで決める。
 # source して issue_linkage_scope_in_scope を呼ぶか、直接実行して終了コードを見る
 # (bash issue-linkage-scope.bash <dir> [<repo>])。作成先の -R / --repo は issue_linkage_scope_repo_flag で読む
-# (ガードと create-issue.sh が同じ読み方をするため)。
+# (ガードと create-issue.sh が同じ読み方をするため)。set は呼び出し側に従う(直接実行しても set しない)。
 #
 # 許可リストは ISSUE_LINKAGE_GUARD_OWNERS(空白区切り)。既定値に書くのは公開済みの個人アカウント名だけ。
 # 仕事 org の除外リストにしないのは、org 名を public リポジトリに書けないうえ、OSS への PR まで
