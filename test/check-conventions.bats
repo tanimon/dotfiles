@@ -789,3 +789,11 @@ EOF
     assert_failure
     assert_output --partial 'scripts/a.sh:3: [bash32-var-non-ascii]'
 }
+
+@test "同じ行にある同じ違反は 1 件として出す" {
+    { strict_header && printf 'case "$CLAUDE_FILE" in *.go) gofmt -w "$CLAUDE_FILE" ;; esac\n'; } | put dot_claude/scripts/executable_fmt.sh
+    run scan
+    assert_failure
+    assert_equal "$(grep -c 'executable_fmt.sh:3: \[claude-file-env\]' <<<"$output")" 1
+    assert_output --partial '1 件の規約違反'
+}
