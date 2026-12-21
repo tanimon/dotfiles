@@ -202,8 +202,8 @@ jobs:
 EOF
     run scan
     assert_failure
-    assert_output --partial '.github/workflows/w.yml:1: [scheduled-workflow-alert] 定期実行の失敗を知らせる step が無い'
-    assert_output --partial '.github/workflows/w.yml:1: [scheduled-workflow-alert] issues: write が無い'
+    assert_output --partial '.github/workflows/w.yml:5: [scheduled-workflow-alert] 定期実行の失敗を知らせる step が無い'
+    assert_output --partial '.github/workflows/w.yml:5: [scheduled-workflow-alert] issues: write が無い'
 }
 
 @test "scheduled-workflow-alert: 通知の step と issues: write があれば通り、定期実行でない workflow は対象外" {
@@ -357,7 +357,7 @@ EOF
     assert_failure
     assert_output --partial 'dot_config/foo/modify_settings.json:3: [bash4-syntax] mapfile'
 
-    git -C "$REPO" rm -q dot_config/foo/modify_settings.json
+    git -C "$REPO" rm -q -f dot_config/foo/modify_settings.json
     put dot_config/karabiner/modify_karabiner.json <"$BATS_TEST_DIRNAME/../dot_config/karabiner/modify_karabiner.json"
     run scan
     assert_success
@@ -538,7 +538,7 @@ EOF
     put .chezmoiscripts/run_after_sync.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-chezmoi --source "$HOME/.local/share/chezmoi" add ~/.a
+chezmoi --config "$HOME/chezmoi.toml" add ~/.a
 chezmoi -v add ~/.b
 chezmoi re-add ~/.c
 "chezmoi" add ~/.d

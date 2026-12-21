@@ -1,0 +1,15 @@
+# check-conventions.sh が workflow と composite action の YAML 1 本から、判定に要る事実を行番号つきで取り出す。
+# 判定は workflow.jq が行う(yq の式は def も // empty も読めない)。
+# yq は YAML 1.2 で読むので、on は真偽値ではなく文字列のキーになる。
+# 空の流れから組んだオブジェクトは name・line の無い要素として出るので、workflow.jq が has で捨てる
+{
+  "schedule": ((.on | tag) == "!!map" and ((.on // {}) | has("schedule"))),
+  "permissions": .permissions,
+  "jobs": [(.jobs // {}) | .[] | {
+    "name": key,
+    "line": (key | line),
+    "permissions": .permissions,
+    "steps": [(.steps // []) | .[] | {"line": line, "uses": (.uses // ""), "uses_line": (.uses | line), "if": (.if // ""), "with": [(.with // {}) | .[] | {"key": key, "line": (key | line)}]}]
+  }],
+  "steps": [(.runs.steps // []) | .[] | {"line": line, "uses": (.uses // ""), "uses_line": (.uses | line), "if": (.if // ""), "with": [(.with // {}) | .[] | {"key": key, "line": (key | line)}]}]
+}

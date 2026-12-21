@@ -308,6 +308,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-lint
+        with:
+          shfmt: 'true'
+          chezmoi: 'true'
       - run: just check-conventions
 
   test-conventions:
@@ -320,6 +323,8 @@ jobs:
       - uses: ./.github/actions/setup-lint
         with:
           pnpm: 'true'
+          shfmt: 'true'
+          chezmoi: 'true'
       - run: just test-conventions
 
   check-adr-numbers:

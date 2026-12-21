@@ -190,7 +190,7 @@ check-templates:
 @test-comment-noise:
     LC_ALL=C pnpm exec bats test/check-comment-noise.bats
 
-# 行の照合で判定できるリポジトリの規約(シェルスクリプト・run_ スクリプト・Renovate・CI の書き方)を検査する。規約の一覧と理由は scripts/check-conventions.sh
+# 構文木と構造で判定できるリポジトリの規約(シェルスクリプト・run_ スクリプト・Renovate・CI・bats の書き方)を検査する。規約の一覧と理由は scripts/check-conventions.sh と scripts/check-conventions/
 @check-conventions:
     bash scripts/check-conventions.sh
 
