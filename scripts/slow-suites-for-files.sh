@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# 渡されたファイルを検査する Slow Suite(justfile の [group('slow')] のレシピ)だけを走らせる。
+# Slow Suite(justfile の [group('slow')] のレシピ)の .bats のうち、渡されたファイルを検査するものだけを走らせる。
 # `just lint-fast` は Slow Suite を飛ばすので、その対象を変えた push は CI で初めて落ちる。pre-push フックが
 # push に含まれるファイルを渡して呼び、手元で落とす。
 #
 # 使い方: slow-suites-for-files.sh [--list] <ファイル>…
-#   --list は走らせずに、対象のレシピの名前を 1 行ずつ出す。
+#   --list は走らせずに、対象の .bats を 1 行ずつ出す。
 #
-# 対応表は持たない。レシピが走らせる .bats の本文にそのファイルの名前が出るか、.bats そのものなら対象とみなす。
+# レシピを丸ごと走らせると数分かかり、push が待たされるので .bats の単位で選ぶ。
+# 対応表は持たない。.bats の本文にそのファイルの名前が出るか、.bats そのものなら対象とみなす。
 # source 専用の lib(*.bash)は .bats に名前が出ないことがあるので、lib の名前を書いているスクリプトも変わったとみなす。
 # それより遠い依存は見つけられないので、最後の関門は全件を走らせる CI(lint.yml)。
-# 終了コード: 0 = 対象が無いか、すべて通った。1 = 落ちたレシピがある。2 = 判定できない。
+# 終了コード: 0 = 対象が無いか、すべて通った。1 = 落ちたテストがある。2 = 判定できない。
 set -euo pipefail
 
 die() {
@@ -71,17 +72,19 @@ selected=()
 while read -r recipe bats_files; do
     read -r -a bats <<<"$bats_files"
     ((${#bats[@]})) || die "${recipe} が走らせる .bats を読めない"
-    hit=0
-    for file in "$@"; do
-        case " $bats_files " in *" $file "*) hit=1 ;; esac
-    done
-    if ((! hit)); then
-        if grep -qF -e "$names" -- "${bats[@]}"; then hit=1; else
-            rc=$?
-            ((rc == 1)) || die "${recipe} の .bats を読めない"
+    for suite in "${bats[@]}"; do
+        hit=0
+        for file in "$@"; do
+            if [[ $file == "$suite" ]]; then hit=1; fi
+        done
+        if ((! hit)); then
+            if grep -qF -e "$names" -- "$suite"; then hit=1; else
+                rc=$?
+                ((rc == 1)) || die "${suite} を読めない"
+            fi
         fi
-    fi
-    if ((hit)); then selected+=("$recipe"); fi
+        if ((hit)); then selected+=("$suite"); fi
+    done
 done <<<"$suites"
 
 ((${#selected[@]})) || exit 0
@@ -90,22 +93,12 @@ if ((list_only)); then
     exit 0
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/slow-suites.XXXXXX") || die "一時ディレクトリを作れない"
-trap 'rm -rf "$work"' EXIT
-pids=()
-for recipe in "${selected[@]}"; do
-    printf 'slow-suites: just %s を走らせる(この push が検査の対象を変えている)\n' "$recipe" >&2
-    just "$recipe" >"$work/$recipe" 2>&1 &
-    pids+=($!)
-done
-failed=0
-i=0
-for recipe in "${selected[@]}"; do
-    if ! wait "${pids[i]}"; then
-        failed=1
-        printf 'slow-suites: just %s が落ちた:\n' "$recipe" >&2
-        grep -vE '^(ok |1\.\.)' "$work/$recipe" >&2 || true
-    fi
-    i=$((i + 1))
-done
-exit "$failed"
+jobs=()
+if command -v parallel >/dev/null 2>&1; then jobs=(--jobs "$(getconf _NPROCESSORS_ONLN)"); fi
+log=$(mktemp "${TMPDIR:-/tmp}/slow-suites.XXXXXX") || die "一時ファイルを作れない"
+trap 'rm -f "$log"' EXIT
+printf 'slow-suites: この push が変えたファイルを検査する %d 本を走らせる: %s\n' "${#selected[@]}" "${selected[*]}" >&2
+# LC_ALL=C は bats-core のロケールのバグを避けるため(理由は check-conventions の bats-locale)
+if LC_ALL=C pnpm exec bats ${jobs[@]+"${jobs[@]}"} "${selected[@]}" >"$log" 2>&1; then exit 0; fi
+grep -vE '^(ok |1\.\.)' "$log" >&2 || true
+exit 1

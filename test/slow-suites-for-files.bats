@@ -9,17 +9,28 @@ setup() {
     cat >"$REPO/justfile" <<'EOF'
 [group('slow')]
 suite-a:
-    @echo ran-a >>ran; echo 'ok 1 fine'; echo 'not ok 2 broken'; exit {{ env('A_STATUS', '0') }}
+    pnpm exec bats test/a.bats test/c.bats
 
 [group('slow')]
 suite-b:
-    @echo "ran-b GIT_DIR=${GIT_DIR-unset}" >>ran
+    pnpm exec bats test/b.bats
 
 quick:
-    @echo quick >>ran
+    pnpm exec bats test/quick.bats
 EOF
-    # レシピの本文が走らせる .bats を読むので、fixture の本文にも書く
-    sed -i.bak -e "s|@echo ran-a|@: test/a.bats; echo ran-a|" -e "s|@echo \"ran-b|@: test/b.bats; echo \"ran-b|" "$REPO/justfile"
+    # 走らせる .bats と環境を記録し、STATUS で落とせる偽の pnpm
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    cat >"$BATS_TEST_TMPDIR/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do case $arg in *.bats) echo "$arg GIT_DIR=${GIT_DIR-unset} LC_ALL=$LC_ALL" >>ran ;; esac; done
+echo 'ok 1 fine'
+[[ ${STATUS:-0} -eq 0 ]] || echo 'not ok 2 broken'
+exit "${STATUS:-0}"
+EOF
+    chmod +x "$BATS_TEST_TMPDIR/bin/pnpm"
+    PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+    printf 'run unrelated.sh\n' >"$REPO/test/c.bats"
+    printf 'run guard.sh\n' >"$REPO/test/quick.bats"
     printf 'run guard.sh\nload helpers/setup\n' >"$REPO/test/a.bats"
     printf 'run other.sh\ncat skills/x/SKILL.md\n' >"$REPO/test/b.bats"
     printf 'source lib/shared.bash\n' >"$REPO/executable_guard.sh"
@@ -30,53 +41,52 @@ slow() {
     (cd "$REPO" && bash "$SCRIPT" "$@")
 }
 
-@test "変えたファイルの名前が .bats に出る Slow Suite だけを選ぶ" {
+@test "変えたファイルの名前が出る Slow Suite の .bats だけを選び、同じレシピのほかの .bats は選ばない" {
     run slow --list executable_guard.sh README.md
     assert_success
-    assert_output 'suite-a'
+    assert_output 'test/a.bats'
 }
 
 @test ".bats 自身・テンプレート・helpers・親ディレクトリの同じ SKILL.md を選び、別の skill の SKILL.md は選ばない" {
     run slow --list test/b.bats
-    assert_output 'suite-b'
+    assert_output 'test/b.bats'
     run slow --list private_executable_other.sh.tmpl
-    assert_output 'suite-b'
+    assert_output 'test/b.bats'
     run slow --list test/helpers/setup.bash
-    assert_output 'suite-a'
+    assert_output 'test/a.bats'
     run slow --list skills/x/SKILL.md
-    assert_output 'suite-b'
+    assert_output 'test/b.bats'
     run slow --list skills/y/SKILL.md
     assert_success
     assert_output ''
 }
 
-@test "lib は、それを読むスクリプトの Slow Suite を選ぶ" {
+@test "lib は、それを読むスクリプトの .bats を選ぶ" {
     run slow --list lib/shared.bash
     assert_success
-    assert_output 'suite-a'
+    assert_output 'test/a.bats'
 }
 
-@test "対象が無ければ何も走らせず、対象があればそのレシピだけを走らせる" {
+@test "対象が無ければ何も走らせず、対象があればその .bats だけを走らせる" {
     run slow README.md
     assert_success
     [[ ! -e $REPO/ran ]]
     run slow executable_guard.sh
     assert_success
-    assert_equal "$(cat "$REPO/ran")" ran-a
+    assert_equal "$(cat "$REPO/ran")" 'test/a.bats GIT_DIR=unset LC_ALL=C'
 }
 
-@test "レシピが落ちたら 1 で終わり、落ちた行を出して通った行は出さない" {
-    A_STATUS=1 run slow executable_guard.sh
+@test "テストが落ちたら 1 で終わり、落ちた行を出して通った行は出さない" {
+    STATUS=1 run slow executable_guard.sh
     assert_failure 1
-    assert_output --partial 'just suite-a が落ちた'
     assert_output --partial 'not ok 2 broken'
     refute_output --partial 'ok 1 fine'
 }
 
-@test "git がフックに渡す GIT_DIR を、走らせるレシピに渡さない" {
+@test "git がフックに渡す GIT_DIR を、走らせるテストに渡さない" {
     GIT_DIR="$REPO/.git" run slow test/b.bats
     assert_success
-    assert_equal "$(cat "$REPO/ran")" 'ran-b GIT_DIR=unset'
+    assert_equal "$(cat "$REPO/ran")" 'test/b.bats GIT_DIR=unset LC_ALL=C'
 }
 
 @test "Slow Suite が 1 つも読めなければ、対象なしとせず 2 で終わる" {
@@ -89,9 +99,9 @@ slow() {
     REPO="$BATS_TEST_DIRNAME/.."
     # lint-fast を通して push し、CI の Slow Suite で落ちた 2 件(#676・#700)が変えたファイル
     run slow --list dot_claude/scripts/executable_curl-localhost-guard.sh
-    assert_output 'test-scripts'
+    assert_line 'test/curl-localhost-guard.bats'
     run slow --list dot_claude/scripts/executable_harness-weekly.sh
-    assert_output 'test-harness-scripts'
+    assert_line 'test/harness-weekly.bats'
     run slow --list dot_claude/scripts/lib/command-guard.bash
-    assert_output 'test-scripts'
+    assert_line 'test/git-push-guard.bats'
 }

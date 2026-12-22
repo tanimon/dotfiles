@@ -39,7 +39,7 @@ lint: secretlint shellcheck shfmt oxlint oxfmt actionlint zizmor check-composite
 # 手元の既定の検証。lint: から [group('slow')](Slow Suite)を除いた残りで、一致は test-ci-parity が検査する。
 # slow の印は、lint 全体の CPU 時間の大半を占める suite に付ける(`just --list` の [slow] が一覧)。
 # slow のレシピも CI では lint.yml が必ず回すので、Slow Suite の関門は PR の CI。Slow Suite が検査する対象を変えた push では、
-# pre-push フック(scripts/slow-suites-for-files.sh)が該当のレシピを走らせる。手元で先に流すなら `just lint` か個別のレシピ。
+# pre-push フック(scripts/slow-suites-for-files.sh)が該当の .bats を走らせる。手元で先に流すなら `just lint` か個別のレシピ。
 # Run all checks except the slow suites (the default local check; CI runs them all)
 [parallel]
 lint-fast: secretlint shellcheck shfmt oxlint oxfmt actionlint zizmor check-composite-actions test-composite-actions test-modify check-templates scan-sensitive test-sensitive check-comment-noise test-comment-noise check-conventions test-conventions check-adr-numbers test-adr-numbers check-md-links test-md-links test-pr-context check-guarded-paths test-guarded-paths check-rule-ledger check-instruction-size test-instruction-size test-harness-sync check-instructions test-harness-instructions test-global-instructions test-settings-hooks test-guard-contract test-gitconfig test-apm-mcp test-apm-install test-nono-profile test-nono-packs test-onchange-rerun test-source-snapshot test-review-verify test-web-verify-template test-decision-page test-pr-review-guide test-slow-suites test-ci-parity
