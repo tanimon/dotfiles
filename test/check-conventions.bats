@@ -121,6 +121,36 @@ EOF
     assert_success
 }
 
+@test "lint-tool-skip: justfile と pre-commit の hook が、道具の無いときに検査を飛ばすと落ちる" {
+    printf 'zizmor:\n    if command -v zizmor >/dev/null; then zizmor .; else echo skipping; fi\nshfmt:\n    command -v shfmt || { echo skip; exit 0; }\n' | put justfile
+    printf "      entry: bash -c 'if command -v just &>/dev/null; then just x; else echo skipping; fi' --\n" | put .pre-commit-config.yaml
+    run scan
+    assert_failure
+    assert_output --partial 'justfile:2: [lint-tool-skip]'
+    assert_output --partial 'justfile:4: [lint-tool-skip]'
+    assert_output --partial '.pre-commit-config.yaml:1: [lint-tool-skip]'
+}
+
+@test "lint-tool-skip: 道具が無いと失敗する形と、検査を飛ばさない分岐では落ちない" {
+    printf '%s\n' 'jobs := `command -v parallel >/dev/null 2>&1 && echo "--jobs 4" || true`' '# if command -v x はコメント' \
+        '_require tool:' '    command -v {{tool}} >/dev/null || { echo missing >&2; exit 1; }' | put justfile
+    run scan
+    assert_success
+}
+
+@test "リポジトリの lint のレシピは、道具が PATH に無ければ失敗する" {
+    local root="$BATS_TEST_DIRNAME/.." tool bin="$BATS_TEST_TMPDIR/bin"
+    # just が justfile を読むのに要るコマンドだけを置いた PATH。lint の道具はどこからも見つからない
+    mkdir -p "$bin"
+    for tool in sh bash env find tr getconf; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    ln -s "$(mise which just 2>/dev/null || command -v just)" "$bin/just"
+    for tool in shellcheck shfmt actionlint zizmor; do
+        PATH="$bin" run just --justfile "$root/justfile" "$tool"
+        assert_failure
+        assert_output --partial "$tool が PATH に無い"
+    done
+}
+
 @test "bash-strict-mode: set -u と pipefail が無い bash スクリプトで落ちる" {
     printf '#!/usr/bin/env bash\nset -e\n' | put scripts/d.sh
     run scan

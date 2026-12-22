@@ -343,8 +343,29 @@ check_bats_locale() {
     done <justfile
 }
 
+# 検査の道具が無いときに飛ばして成功すると、検査していないことが緑に紛れる。justfile と pre-commit の hook には、
+# 道具の有無で分岐する形(if command -v … / command -v … || exit 0)を書かせない。道具があれば速くなるだけの
+# `command -v parallel && …` は、検査を飛ばさないので当てない
+LINT_TOOL_SKIP_RE='(if|elif)[[:space:]]+(![[:space:]]+)?(command -v|which|type|hash)[[:space:]]|(command -v|which)[[:space:]].*[|][|].*exit 0'
+check_lint_tool_skip() {
+    local f line rc
+    for f in justfile .pre-commit-config.yaml; do
+        [[ -f $f ]] || continue
+        if grep -nE -- "$LINT_TOOL_SKIP_RE" "$f" >"$WORK/grep.out"; then
+            while IFS= read -r line; do
+                [[ $line =~ ^[0-9]+:[[:space:]]*# ]] && continue
+                report "$f:${line%%:*}: [lint-tool-skip] 道具が無いと検査を飛ばして成功する — justfile は (_require \"<tool>\") に依存し、pre-commit の entry は道具を直接呼ぶ"
+            done <"$WORK/grep.out"
+        else
+            rc=$?
+            ((rc == 1)) || die "grep が失敗した(exit ${rc}): $f"
+        fi
+    done
+}
+
 check_run_script_location
 check_shell
+check_lint_tool_skip
 check_lib_header
 check_claude_file_env_text
 check_workflows
