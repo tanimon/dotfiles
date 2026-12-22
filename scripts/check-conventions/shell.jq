@@ -93,6 +93,38 @@ def check_printf_newline_substitution($path; $nodes):
     | select([.Stmts[0].Cmd.Args[] | word_value] | all(.[]; . != null) and prints_only_newlines)
     | msg($path; .Pos.Line; "printf-newline-substitution"; "$(printf '\\n') は末尾の改行を落として空文字になる — $'\\n' と書く");
 
+# --- pipefail-early-exit
+# pipefail の下で、入力を読み切る前に終わるコマンドをパイプの右側に置くと、上流が SIGPIPE(rc=141)で死に、それが
+# パイプライン全体の終了コードになる。条件の中なら黙って誤った分岐に進み、外なら set -e がメッセージなしで止める。
+# 上流の出力が小さいうちはまれにしか起きないので、小さな fixture のテストでは気づけない。
+# 終了コードを捨てる `… | head -n 5 || true` は、上流が途中で死んでも結果が変わらないので当てない
+def reader_words: [(.Args // [])[] | word_value] | if .[0] == "command" then .[1:] else . end;
+def reads_partially:
+    .[0] as $name
+    | (.[1:] | map(. // "")) as $words
+    | if $name | IN("grep", "egrep", "fgrep") then
+          # -e や -f のように値を取る文字の後ろは、同じ語の残りも次の語も値なので、フラグとして読まない
+          any(range(0; ($words | index("--")) // ($words | length)) as $i
+              | select($i == 0 or ($words[$i - 1] | test("^-[^-]*[efABCdD]$") | not)) | $words[$i];
+              . == "--quiet" or . == "--silent" or startswith("--max-count") or test("^-[^-efABCdD]*[qm]"))
+      # head -n -5 と head -c -5 は末尾まで読む
+      elif $name == "head" then ($words | join(" ") | test("(^| )(-[nc] ?|--(lines|bytes)[= ])-[0-9]") | not)
+      elif $name == "sed" then any($words[]; test("(^|[;{0-9$/!\\s])[qQ]\\s*[0-9]*\\s*($|[;}\\n])"))
+      # END の中の exit は、入力を読み切った後に走る
+      elif $name == "awk" then
+          any($words[]; sub("(^|[^A-Za-z_])END\\s*\\{[\\s\\S]*"; "") | test("(^|[^A-Za-z0-9_$])exit($|[^A-Za-z0-9_])"))
+      else false end;
+def pipe_chain: select(.Type? == "BinaryCmd" and .Op == "|") | ., (.X.Cmd | pipe_chain), (.Y.Cmd | pipe_chain);
+# パイプが右に入れ子になっていても、左から読むのは最初のコマンド
+def first_command: if .Type? == "BinaryCmd" and .Op == "|" then .X.Cmd | first_command else . end;
+def check_pipefail_early_exit($path; $nodes):
+    [$nodes[] | select(.Type == "BinaryCmd" and .Op == "||" and .Y.Cmd.Type? == "CallExpr" and (.Y.Cmd | call_name | IN("true", ":")))
+        | .X.Cmd | pipe_chain | .OpPos.Offset] as $ignored
+    | $nodes[] | select(.Type == "BinaryCmd" and .Op == "|") | select(.OpPos.Offset | IN($ignored[]) | not)
+    | .Y.Cmd | first_command | select(.Type? == "CallExpr") | .Pos.Line as $line
+    | reader_words | select(length > 0 and reads_partially)
+    | msg($path; $line; "pipefail-early-exit"; "パイプの右側の \(.[0]) が入力を読み切らずに終わる(上流が SIGPIPE で死に、pipefail がそれを終了コードにする) — 出力を変数に取り、\(.[0]) … <<<\"$var\" か ${var%%$'\\n'*} で読む");
+
 # --- bash-strict-mode
 # 実行するスクリプトは未定義の変数とパイプの途中の失敗を止める。-e は任意: 終了コードに契約を持つスクリプト
 # (PreToolUse のガードなど)は、予期しない失敗が 1 で抜けて契約の外に出ないよう -e を外して自前で判定する。
@@ -182,6 +214,7 @@ def per_file($meta):
             check_bash4_syntax($path; $nodes),
             check_printf_newline_substitution($path; $nodes),
             (if any($flags[]; . == "strict") then check_bash_strict_mode($path; $ast) else empty end),
+            (if any($flags[]; . == "strict" or . == "lib") then check_pipefail_early_exit($path; $nodes) else empty end),
             (if any($flags[]; . == "lib") then check_lib_does_not_set($path; $nodes) else empty end),
             (if any($flags[]; . == "claude") then check_claude_file_env($path; $nodes) else empty end)
         ],

@@ -22,12 +22,13 @@ set -euo pipefail
 base=${1:-origin/main}
 remote=${base%%/*}
 branch=${base#*/}
+remotes=$(git remote)
 
 # 測る前に fetch する。手元の基準が古いと、先に入った変更を見ずに通ってしまう。
 # fetch を飛ばしたときと失敗したときは、古い基準と比べていることを名前で出す(黙って通すと「上限内」に見える)
 if [[ -n ${INSTRUCTION_SIZE_SKIP_FETCH+set} ]]; then
     echo "instruction-size-merged: fetch を飛ばした(INSTRUCTION_SIZE_SKIP_FETCH)。${base} は古いかもしれない" >&2
-elif [[ $base != */* ]] || ! git remote | grep -qxF "$remote"; then
+elif [[ $base != */* ]] || ! grep -qxF -- "$remote" <<<"$remotes"; then
     echo "instruction-size-merged: ${base} はリモートを指さないので fetch しない" >&2
 elif ! fetch_error=$(git fetch -q "$remote" "$branch" 2>&1); then
     echo "instruction-size-merged: ${remote} ${branch} を fetch できなかった。古い ${base} と比べる:" >&2

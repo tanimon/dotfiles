@@ -77,6 +77,50 @@ strict_header() {
     assert_success
 }
 
+@test "pipefail-early-exit: パイプの右側の grep -q・head・sed q・awk exit で落ちる" {
+    {
+        strict_header
+        cat <<'EOF'
+if printf '%s\n' "$big" | grep -qxF needle; then :; fi
+first=$(printf '%s\n' "$big" | sort | head -n1)
+git log | sed 5q
+git log | awk '/x/ { print; exit }'
+git log | LC_ALL=C grep -m1 x | wc -l
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_failure
+    for line in 3 4 5 6 7; do
+        assert_output --partial "scripts/p.sh:$line: [pipefail-early-exit]"
+    done
+}
+
+@test "pipefail-early-exit: source 専用の lib でも落ちる" {
+    printf '# set は呼び出し側に従う\nf() { git remote | grep -q origin; }\n' | put scripts/l.bash
+    run scan
+    assert_failure
+    assert_output --partial 'scripts/l.bash:2: [pipefail-early-exit]'
+}
+
+@test "pipefail-early-exit: 入力を読み切る形・here-string・終了コードを捨てる形では落ちない" {
+    {
+        strict_header
+        cat <<'EOF'
+if grep -q needle <<<"$big"; then :; fi
+git log | grep -c x
+git log | grep -e -q
+git log | tail -n 1
+git log | head -n -1
+git log | sed 's/a/q/'
+git log | awk '{ n++ } END { exit n }'
+git log | sort | head -n 5 || true
+echo '| grep -q x'
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_success
+}
+
 @test "bash-strict-mode: set -u と pipefail が無い bash スクリプトで落ちる" {
     printf '#!/usr/bin/env bash\nset -e\n' | put scripts/d.sh
     run scan

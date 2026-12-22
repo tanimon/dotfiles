@@ -325,9 +325,10 @@ work_repos() { # <org>
 
 # 記録の自由記述が仕事の文脈に当たるか(identity leak guard か仕事のリポジトリ名)
 leaks_work_context() { # <記録のファイル>
-    local status=0
+    local status=0 text
     SENSITIVE_WORK_ORG="$ORG" bash "$GUARD_DIR/scan-sensitive-info.sh" "$1" >/dev/null 2>&1 || return 0
-    jq -r '.title, (.eval.reason // empty)' "$1" | grep -qiF -f "$NAMES" || status=$?
+    text=$(jq -r '.title, (.eval.reason // empty)' "$1") || return 0
+    grep -qiF -f "$NAMES" <<<"$text" || status=$?
     [[ "$status" -ne 0 ]] || return 0
     [[ "$status" -eq 1 ]] || return 0
     return 1
