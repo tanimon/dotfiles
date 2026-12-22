@@ -252,6 +252,70 @@ uncovered() {
     bash "$SCRIPT" --uncovered "$@"
 }
 
+# Guarded Path のシェルスクリプトが使うスクリプトと、それぞれのテストのうち、<一覧のファイル> に覆われないものを
+# `<使う側> -> <足し忘れ>` で出す。守られたスクリプトの依存が一覧の外にあると、ループの PR がその依存を書き換えて
+# 守られた側の振る舞いを変えられる。依存は手で並べず、コメントを除いた本文に出るスクリプトの名前から導く。
+# 名前は配置先の綴り(executable_ 無し)で探す。テストは test/<名前>.bats があれば求める
+unguarded_dependencies() { # <リポジトリ> <一覧のファイル>
+    local root=$1 list=$2 script other name body guarded=() scripts=() found=() missing
+    while IFS= read -r script; do scripts+=("$script"); done < <(cd "$root" && find . -type f \
+        \( -name '*.sh' -o -name '*.bash' \) ! -path './node_modules/*' ! -path './.git/*' | sed 's|^\./||' | sort)
+    [[ ${#scripts[@]} -gt 0 ]] || { echo 'スクリプトが 1 本も見つからない'; return 1; }
+    missing=$(uncovered "$list" "${scripts[@]}") || [[ $? -eq 1 ]] || return 2
+    for script in "${scripts[@]}"; do
+        grep -qxF -- "$script" <<<"$missing" || guarded+=("$script")
+    done
+    [[ ${#guarded[@]} -gt 0 ]] || { echo '一覧に覆われたスクリプトが 1 本も無い'; return 1; }
+    for script in "${guarded[@]}"; do
+        name=${script##*/}
+        name=${name#executable_}
+        other="test/${name%.*}.bats"
+        if [[ -f $root/$other ]] && ! uncovered "$list" "$other" >/dev/null; then found+=("$script -> $other"); fi
+        [[ -n $missing ]] || continue
+        body=$(grep -vE '^[[:space:]]*#' "$root/$script")
+        while IFS= read -r other; do
+            name=${other##*/}
+            name=${name#executable_}
+            case $body in *[/\ \"\']"$name"*) found+=("$script -> $other") ;; esac
+        done <<<"$missing"
+    done
+    [[ ${#found[@]} -eq 0 ]] || { printf '%s\n' "${found[@]}"; return 1; }
+}
+
+@test "Guarded Path のスクリプトが使うスクリプトとそのテストは、すべて Guarded Path に載っている" {
+    local root="$BATS_TEST_DIRNAME/.."
+    run unguarded_dependencies "$root" "$root/scripts/guarded-paths.txt"
+    assert_success
+    assert_output ''
+}
+
+@test "一覧から lib・描画の依存・テストの行が抜けていれば、使う側と一緒に見つける" {
+    local root="$BATS_TEST_DIRNAME/.."
+    grep -vxF -e 'dot_claude/scripts/lib/harness-pr-body.bash' -e 'scripts/chezmoi-source-snapshot.sh' \
+        -e 'test/harness-health.bats' "$root/scripts/guarded-paths.txt" >"$BATS_TEST_TMPDIR/list.txt"
+    run unguarded_dependencies "$root" "$BATS_TEST_TMPDIR/list.txt"
+    assert_failure 1
+    assert_line 'dot_claude/scripts/lib/harness-loop-pr.bash -> dot_claude/scripts/lib/harness-pr-body.bash'
+    assert_line 'scripts/chezmoi-render.bash -> scripts/chezmoi-source-snapshot.sh'
+    assert_line 'dot_claude/scripts/lib/harness-health.bash -> test/harness-health.bats'
+}
+
+@test "守られたスクリプトが新しい lib を source すると、一覧に足すまで落ちる。コメントでの言及は数えない" {
+    put evaluator/run.sh $'# lib/mentioned.bash は使わない\nsource "$(dirname "$0")/../lib/new.bash"'
+    put lib/new.bash 'f() { :; }'
+    put lib/mentioned.bash 'g() { :; }'
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_failure 1
+    assert_output 'evaluator/run.sh -> lib/new.bash'
+}
+
+@test "依存の検査は、覆われたスクリプトが 1 本も無ければ空振りとして落ちる" {
+    printf 'rules/fixed.md\n' >"$BATS_TEST_TMPDIR/list.txt"
+    run unguarded_dependencies "$REPO" "$BATS_TEST_TMPDIR/list.txt"
+    assert_failure 1
+    assert_output '一覧に覆われたスクリプトが 1 本も無い'
+}
+
 write_list() {
     LIST="$BATS_TEST_TMPDIR/list.txt"
     printf '%s\n' '# コメント行' '' 'rules/fixed.md' 'evaluator/' '+ledger/' >"$LIST"

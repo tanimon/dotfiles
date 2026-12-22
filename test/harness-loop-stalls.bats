@@ -308,10 +308,3 @@ EOF
     run cat "$ALERT_TITLES"
     assert_output ''
 }
-
-@test "この lib とその bats は Guarded Path に載っている" {
-    run bash "$BATS_TEST_DIRNAME/../scripts/check-guarded-paths.sh" --uncovered "$BATS_TEST_DIRNAME/../scripts/guarded-paths.txt" \
-        dot_claude/scripts/lib/harness-loop-stalls.bash test/harness-loop-stalls.bats
-    assert_success
-    assert_output ''
-}
