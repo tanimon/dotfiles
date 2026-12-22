@@ -12,29 +12,21 @@ Rules for managing external dependencies in `.chezmoiexternal.toml` with Renovat
 
 ## Renovate Contract — .chezmoiexternal.toml
 
-All external entries use `type = "archive"` (or `archive-file` for a single file out of the tarball — the ECC `ecc-code-review` command is one) with SHA-embedded GitHub archive URLs. The regex custom manager in `renovate.json` requires these two lines to appear **in order with no intervening keys or content** — only whitespace between them:
-
-```toml
-  url = "https://github.com/owner/repo/archive/full-sha-here.tar.gz"
-  # renovate: branch=main
-```
-
-Breaking this adjacency silently disables Renovate auto-updates for that entry.
+`url` は完全なコミット SHA を埋めた GitHub の archive URL にし、次の行に `# renovate: branch=<branch>` を置く(`renovate.json` の regex manager がこの 2 行を 1 つの regex で読む)。当たらないエントリは Renovate が黙って更新しなくなるので、`just check-conventions` が各 `url` をその regex で検査する。
 
 **Why archive, not git-repo:** chezmoi's `git-repo` type has no `ref` field — there is no way to pin a `git-repo` entry to a specific commit. `type = "archive"` embeds the SHA in the URL, achieving actual supply-chain pinning. chezmoi v2.70.1+ enforces strict TOML parsing and rejects unknown fields.
 
 ## Adding a New External Entry
 
 1. Add the TOML block with `type = "archive"` (a whole directory; narrow with `include`) or `type = "archive-file"` (one file, named by `path`)
-2. Use a GitHub archive URL embedding the full commit SHA: `https://github.com/owner/repo/archive/<sha>.tar.gz`
-3. Add `# renovate: branch=<branch>` immediately after the `url` line
-4. Add `stripComponents` to strip the archive's top-level directory (`1` for the repo root; deeper when the target is a subdirectory — the ECC entries use `2` / `3`)
-5. Include `refreshPeriod` for chezmoi's own refresh cycle
-6. Verify Renovate detects the entry: check the Renovate dashboard or dry-run
+2. `url` と `# renovate:` の行を上の形で書く
+3. Add `stripComponents` to strip the archive's top-level directory (`1` for the repo root; deeper when the target is a subdirectory — the ECC entries use `2` / `3`)
+4. Include `refreshPeriod` for chezmoi's own refresh cycle
+5. Verify Renovate detects the entry: check the Renovate dashboard or dry-run
 
 ## Existing Entries
 
-See `.chezmoiexternal.toml` for current entries: ECC(affaan-m/ECC)から選んだファイル(`ecc-code-review` コマンド・agent 4 つ・rules/typescript・rules/web)。ECC の 4 エントリは同じ SHA を指す。openai/skills の `define-goal` は `~/.codex/skills/` の 1 エントリだけで取り込む(Claude Code の `define-goal` は `dot_claude/skills/define-goal/` の自前の skill)。github/gh-stack の `gh-stack` skill も同じく `~/.claude/skills/` と `~/.codex/skills/` の 2 エントリ(同じ SHA)で取り込み、前提の `gh stack` 拡張は `dot_config/gh/extensions.txt` で入れる。ECC を plugin として丸ごと有効化しない理由は `docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md`。rules/typescript・rules/web は `include` にファイルを列挙しているので、upstream の追加・改名には追随しない(改名されると古いファイルが管理外のまま残り、読み込まれ続ける)。ECC の SHA を上げる PR では、`rules/{typescript,web}/` のファイル一覧が変わっていないかを確認する。
+エントリと取り込む理由は `.chezmoiexternal.toml` のコメントにある。rules/typescript・rules/web は `include` にファイルを列挙しているので、upstream の追加・改名には追随しない(改名されると古いファイルが管理外のまま残り、読み込まれ続ける)。ECC の SHA を上げる PR では、`rules/{typescript,web}/` のファイル一覧が変わっていないかを確認する。
 
 ## ここに入れないもの — 配布元がパスを所有する外部スキル
 

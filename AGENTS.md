@@ -49,7 +49,7 @@ gh workflow run security-alerts.yml  # Trigger security alert sweep manually
 
 ### `.chezmoiexternal.toml`
 
-Pulls external archives into the managed tree with auto-refresh. The entry list lives in `.chezmoiexternal.toml` itself, with each group's rationale in its comments — do not copy it here, it drifts (ECC selective-pull design: `docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md`). Each entry uses `type = "archive"` (or `archive-file`) with the commit SHA embedded in the GitHub archive URL for supply-chain safety, and Renovate auto-updates these SHAs — see `.claude/rules/renovate-external.md` for the adjacency contract that must be preserved when adding one.
+Pulls external archives into the managed tree with auto-refresh. The entry list lives in `.chezmoiexternal.toml` itself, with each group's rationale in its comments — do not copy it here, it drifts (ECC selective-pull design: `docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md`). Each entry uses `type = "archive"` (or `archive-file`) with the commit SHA embedded in the GitHub archive URL for supply-chain safety, and Renovate auto-updates these SHAs (`renovate.json` の regex manager に当たらない `url` は `just check-conventions` が落とす。エントリの足し方は `.claude/rules/renovate-external.md`)。
 
 ### Directory Layout
 
@@ -57,7 +57,7 @@ Only directories whose contents carry a contract an `ls` would not reveal are li
 
 | Directory | Purpose |
 |-----------|---------|
-| `.chezmoiscripts/` | All `run_onchange_` scripts live here (not in the source tree root) |
+| `.chezmoiscripts/` | chezmoi の `run_` スクリプトの置き場(外に置くと `just check-conventions` が落とす) |
 | `dot_claude/` | Claude Code config (`~/.claude/`): settings (`settings.json.tmpl`), rules, plugins, scripts (hooks), skills, keybindings |
 | `dot_apm/` | APM (microsoft/apm) global manifest `apm.yml` — declares MCP servers only, deployed to `~/.apm/apm.yml`. Operating contract in `dot_apm/CLAUDE.md` |
 | `dot_config/nono/` | nono sandbox policy: `profiles/claude-seal.json` (the boundary), `packs.txt` (declarative pack list) |
@@ -74,7 +74,7 @@ chezmoi apply --dry-run --source "$(pwd)"   # この branch が配置するも�
 
 `just --list` enumerates the individual recipes with their descriptions — do not maintain a copy of that list here, it drifts. Every recipe `lint` depends on is also run by CI except those in the `local-only` group (`just --list` shows them under `[local-only]`), so `just lint` is a superset of CI's recipe set. A recipe goes in that group only when CI cannot run it (nono is not installed there; a darwin-only template renders empty on ubuntu). `lint-fast` also skips the `slow` group: after changing what a `[slow]` recipe tests, run that recipe too. `just test-ci-parity` fails when `lint.yml` and `lint:` disagree in either direction, so a new suite must be added to both — job steps get their tools from `.github/actions/setup-lint`, the only place action pins are written (tool versions: `mise.toml`, ADR 0023) — except `actions/checkout`, which every job must run before it can read the local action (ADR 0013). Green locally still does not guarantee green in CI: CI runs on ubuntu (GNU coreutils), and BSD/GNU differences in `stat` / `sed` / `grep` can turn CI red while local is green. After pushing, check the PR's CI before reporting done.
 
-Note: shellcheck, shfmt, oxlint, and oxfmt cannot lint `.tmpl` files (Go template syntax is incompatible). For similar past issues, search `docs/solutions/`.
+For similar past issues, search `docs/solutions/`.
 
 検証コマンドは手で組まない。`shellcheck -x <files>` や `shfmt -i 4 -d <files>` を並べず `just lint` か個別レシピを呼ぶ — 手組みは対象の漏れや `-i 4` の落としで CI と静かにずれる。ブランチ / PR の状態も同じ理由で `bash scripts/pr-context.sh` を使う。
 
@@ -85,7 +85,6 @@ Note: shellcheck, shfmt, oxlint, and oxfmt cannot lint `.tmpl` files (Go templat
 ### chezmoi CLI & File Management
 
 - **`chezmoi add --autotemplate` breaks JSON** — `:` and `/` get over-substituted. Use `chezmoi add --template` + manual `sed` for homeDir substitution instead.
-- **`run_after_` scripts calling `chezmoi add` cause recursion** — Use `cp` + `sed` to write directly to the source directory.
 - **`.chezmoiignore` silently skips** — If `chezmoi add` does nothing, check `.chezmoiignore`.
 - **`.chezmoiignore` `*.txt` is root-level only** — `*.txt` does NOT match nested paths like `.config/gh/extensions.txt`. Use `**/*.txt` for recursive matching, or add explicit entries for nested files. Always verify with `chezmoi managed --source "$(pwd)" | grep <pattern>`.
 - **Repo-only files need `.chezmoiignore`** — Files like `CLAUDE.md`, `README.md` at repo root are excluded via `.chezmoiignore` so they don't deploy to `~/`. New repo-only files must be added there.
@@ -118,7 +117,6 @@ Note: shellcheck, shfmt, oxlint, and oxfmt cannot lint `.tmpl` files (Go templat
 - **Moving an entry out of `permissions.ask` widens more than the `deny` prefixes catch** — Permission rules are prefix matches, so a narrow `deny` such as `Bash(git push --force:*)` only fires when the flag immediately follows the command; `git push origin main --force` and `git push origin +main` match no `deny` entry at all. Before moving any entry out of `ask`, enumerate the argument spellings the remaining `deny` rules do **not** match. If write intent can migrate into a flag position, the entry stays in `ask` **unless a third channel enforces it**; a narrow `deny` is not a substitute for a broad `ask`. See the Tier 1 enforceability requirement in `docs/superpowers/specs/2026-07-25-permission-tier-model-design.md`.
 - **A `PreToolUse` フックは rule syntax で表現できない判定の受け皿になる(ただし Tier 1 ではない)** — 上の pitfall の出口は「ask に残す」だけではない。フックはコマンド文字列全体を受け取るので、引数位置に依存しない判定が書ける(`Bash(git push:*)` を `ask` に置かず、`executable_git-push-guard.sh` で塞いでいるのがこの形)。ただしこれは Tier 1 への昇格ではなく **hook-enforced** という別枠で、外す前に次の 3 点を設計判断として明記すること: (1) 未配置・未配線・クラッシュ時は無出力=判定なしで**フェイルオープン**する(rule は常に評価される)ため、最も一般的な綴りの `deny` 行は多層防御として残す。Source 上の未配線とこの `deny` 行の削除は `test/settings-hooks.bats` が CI で捕まえるが、デプロイ先での未配置・クラッシュは捕まえない。(2) 判定はスクリプトの語彙走査に依存するので、alias・シェル関数・`eval` / `bash -c` の内側・`gh api` 経由の等価操作は素通りする。(3) **認識器そのものがフェイルオープンする形に注意** — 読み切れない入力を `ask` に倒す判定が「認識に成功したセグメント」の内側にしか無いと、認識が外れた瞬間に保険ごと無効になる(例: `for r in …; do git push $r --force; done` を認識できなければ無出力で通る)。認識の失敗自体を fail-closed に落とす経路を必ず用意する。実装の要点と実測は `.claude/rules/git-push-guard.md`、設計は `docs/superpowers/specs/2026-07-25-permission-tier-model-design.md` の addendum「`git push` moves out of `ask`」。
 - **Verify GitHub Actions template output** — Workflows generated from templates (e.g., `claude-code-action`) default to read-only permissions. Posting comments requires `pull-requests: write` / `issues: write`. Do not use template output as-is — verify permissions match the intended use. See `dot_claude/rules/common/github-actions.md` (deployed to `~/.claude/rules/`) for expression syntax constraints.
-- **Never hardcode node/pnpm versions in CI** — The node/pnpm setup in `.github/actions/setup-lint` (the only place `lint.yml` jobs get their tools from) must use `node-version-file: '.node-version'` and `packageManager` auto-detection. Direct `version:` or `node-version:` inputs are prohibited. Version sources: `.node-version` (node), `package.json` `packageManager` (pnpm).
 
 ### nono Sandbox
 
@@ -152,7 +150,7 @@ Single-context, on mattpocock-skills' default layout: the glossary is `GLOSSARY.
 
 **Skill/plugin management via native Claude Code marketplace** — Skills and plugins are managed by Claude Code's own plugin/marketplace mechanism, not APM, because only it provides per-plugin Skill namespacing (`plugin:skill` invocation names, e.g. `/commit-commands:commit`) — APM deploys all Skills flatly to `~/.claude/skills/<name>/SKILL.md` regardless of how the dependency is declared (git shorthand or marketplace form), so it can't provide this namespacing; only Claude Code's native plugin loader (which keeps each plugin's Skills under its own `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/skills/`) does. `dot_claude/settings.json.tmpl` declares `enabledPlugins` (which plugins are on) and `extraKnownMarketplaces` (which marketplace repos are known) directly — both chezmoi-owned, declarative. There is deliberately **no automation** for marketplace registration: `extraKnownMarketplaces` alone does not fetch/clone a marketplace, so on a new machine you must run `claude plugin marketplace add <owner/repo>` once per `github`-source marketplace listed in `extraKnownMarketplaces` before `enabledPlugins` entries can resolve — this manual step was accepted as a tradeoff for keeping the mechanism to a single file. Accepted risk: if a marketplace or plugin is renamed upstream, the `plugin@marketplace` key in `enabledPlugins` silently stops matching and the plugin stops loading with no error (see the Known Pitfalls entry "Plugin marketplace renames silently break `enabledPlugins`") — re-running is what surfaces it. `nono@nolabs-ai` is a special case: the nono pack registers its own marketplace as a local `directory` source (not a GitHub repo) as a side effect of `nono pull`/`nono update`, so it has no corresponding `extraKnownMarketplaces` entry — only the `enabledPlugins` flag is chezmoi-managed for it (see the comment above that key in `settings.json.tmpl`). MCP servers stay on APM (`dot_apm/apm.yml`'s `dependencies.mcp`, see above).
 
-**Declarative gh extension sync** — `dot_config/gh/extensions.txt` lists gh extensions (one `owner/repo` per line). `run_onchange_after_install-gh-extensions.sh.tmpl` installs them when the list changes. `scripts/update-gh-extensions.sh` regenerates the list from `gh extension list`. Note: `gh extension list` is tab-delimited — use `awk -F'\t'` to parse.
+**Declarative gh extension sync** — `dot_config/gh/extensions.txt` lists gh extensions (one `owner/repo` per line). `run_onchange_after_install-gh-extensions.sh.tmpl` installs them when the list changes. `scripts/update-gh-extensions.sh` regenerates the list from `gh extension list`.
 
 **リポジトリの場所ベースの gitignore 切り替え(includeIf)** — Working Document(`docs/superpowers/` など)を仕事リポジトリでは除外し個人リポジトリでだけ commit する仕組みと不採用案は、`.claude/rules/gitignore-includeif.md`(関連ファイルを扱うときだけ読み込まれる)にある。
 
@@ -172,9 +170,8 @@ Single-context, on mattpocock-skills' default layout: the glossary is `GLOSSARY.
 (`security-alerts.yml`) ends with an `if: failure()` step calling the local composite
 action `.github/actions/harness-issue-alert`, which creates (or comments on) an issue
 deduplicated by exact title. This prevents silent scheduled failures (an expired
-`CLAUDE_CODE_OAUTH_TOKEN` once caused 401 failures for a month unnoticed). Any new
-scheduled workflow must include the same step; the alerting steps need `issues: write`
-permission.
+`CLAUDE_CODE_OAUTH_TOKEN` once caused 401 failures for a month unnoticed). この step か `issues: write` の無い
+定期実行の workflow は `just check-conventions` が落とす。
 
 **Harness self-improvement loop** — Local-only, PR-gated. A SessionEnd hook
 (`harness-reflect-trigger.sh`) records substantial sessions (>= 10 assistant turns) to

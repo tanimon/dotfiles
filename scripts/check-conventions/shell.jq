@@ -1,0 +1,206 @@
+# check-conventions.sh のシェルの規約を、shfmt -ln bash --to-json の構文木で判定する。
+# 入力: 1 ファイル 1 つの構文木。入力ファイルの名前 <n>.json の n が、$meta の n 番目のファイルを指す。
+# $meta: NUL 区切りの「パス, フラグ」の並び。フラグは空白区切りの語で、lib(source 専用の *.bash)・
+#   strict(実行する bash スクリプト)・claude(dot_claude/ か .claude/ の下)・run(chezmoi が run_ スクリプトとして扱う)。
+# 出力: 違反 1 件につき `<file>:<line>: [<規約>] <壊れ方> — <代わりに書くもの>` の 1 行。
+#
+# 行ではなく構文木で見るのは、引用符・heredoc・コメント・関数の中・綴りの揺れを、bash が読むとおりに区別するため。
+# 単一引用符と <<'EOF' の本文は SglQuoted か Lit になり、展開(ParamExp)にもコマンド(CallExpr)にもならない。
+
+def msg($path; $line; $rule; $text): "\($path):\($line): [\($rule)] \($text)";
+
+# 語の値。展開を含む語は値が決まらないので null
+def lit_unquoted: gsub("\\\\\n"; "") | gsub("\\\\(?<c>[\\s\\S])"; "\(.c)");
+def lit_dq: gsub("\\\\\n"; "") | gsub("\\\\(?<c>[$`\"\\\\])"; "\(.c)");
+def ansi_c: gsub("\\\\n"; "\n") | gsub("\\\\t"; "\t") | gsub("\\\\'"; "'") | gsub("\\\\\\\\"; "\\");
+# 二重引用符の中身を外に開いた部品の並び。dq は二重引用符の中にあったか
+def flat_parts: [(.Parts // [])[] | if .Type == "DblQuoted" then ((.Parts // [])[] | {p: ., dq: true}) else {p: ., dq: false} end];
+def part_value:
+    if .p.Type == "Lit" then (.dq as $dq | .p.Value | if $dq then lit_dq else lit_unquoted end)
+    elif .p.Type == "SglQuoted" then (.p.Dollar as $ansi | .p.Value // "" | if $ansi then ansi_c else . end)
+    else null end;
+def word_value:
+    if type == "object" and has("Parts") then ([flat_parts[] | part_value] | if any(.[]; . == null) then null else join("") end)
+    else null end;
+# 語の末尾の、展開を含まない部分(source "$(dirname "$0")/lib/x.sh" の /lib/x.sh)
+def literal_tail:
+    [flat_parts[] | part_value] | reverse | (map(. == null) | index(true)) as $k
+    | (if $k == null then . else .[:$k] end) | reverse | join("");
+# ../ や ./ を外した、パスの末尾の部分
+def path_suffix:
+    split("/") | (to_entries | map(select(.value == "" or .value == "." or .value == "..") | .key) | max) as $k
+    | (if $k == null then . else .[$k + 1:] end) | join("/");
+
+def call_name: (.Args // [])[0] | word_value;
+
+# --- bash32-var-non-ascii
+# bash 3.2(macOS の /bin/bash)は `$VAR件` の非 ASCII バイトを変数名に吸い込み、別の変数への参照にする。
+# set -u なら unbound variable で止まり、そうでなければ空文字に展開される。bash 5 では再現しないので CI では気づけない
+def check_var_followed_by_non_ascii($path; $nodes):
+    $nodes[] | select((.Parts? | type) == "array") | .Parts as $p
+    | range(0; ($p | length) - 1) as $i
+    | select($p[$i].Type == "ParamExp" and $p[$i].Short == true
+        and ($p[$i].Param.Value | test("^[A-Za-z_][A-Za-z0-9_]*$"))
+        and $p[$i + 1].Type == "Lit" and (($p[$i + 1].Value | explode | .[0] // 0) > 127))
+    | $p[$i].Param.Value as $v
+    | msg($path; $p[$i].Pos.Line; "bash32-var-non-ascii"; "$\($v) の直後が非 ASCII 文字(bash 3.2 は変数名に吸い込む) — ${\($v)} と書く");
+
+# --- bash4-syntax
+# macOS の /bin/bash 3.2 に無い構文。開発機でだけ落ちる
+def check_bash4_syntax($path; $nodes):
+    def r($line; $text): msg($path; $line; "bash4-syntax"; $text);
+    ($nodes[] | select(.Type == "CallExpr" and (call_name | . == "mapfile" or . == "readarray"))
+        | r(.Pos.Line; "mapfile・readarray は bash 3.2 に無い — while IFS= read -r のループで読む")),
+    ($nodes[] | select(.Type == "DeclClause" and (.Variant.Value | IN("declare", "local", "typeset", "readonly")))
+        | .Pos.Line as $line
+        | [(.Args // [])[] | select(.Naked == true and .Value != null) | .Value | word_value
+            | select(. != null and test("^-[A-Za-z]+$")) | .[1:] | split("")[]] as $flags
+        | (if any($flags[]; . == "A") then r($line; "連想配列は bash 3.2 に無い — case か、キーと値の 2 本の配列で書く") else empty end),
+          (if any($flags[]; . == "n") then r($line; "declare -n(nameref)は bash 3.2 に無い — 変数名を受け取り printf -v で代入する") else empty end),
+          (if any($flags[]; . == "g") then r($line; "declare -g は bash 3.2 に無い — 関数の外で宣言する") else empty end),
+          (if any($flags[]; . == "l" or . == "u") then r($line; "declare -l・-u は bash 3.2 に無い — tr で変換する") else empty end)),
+    ($nodes[] | select(.Type == "ParamExp" and (.Exp.Op? | IN("^", "^^", ",", ",,")))
+        | r(.Pos.Line; "${var^^}・${var,,} は bash 3.2 に無い — tr で変換する")),
+    ($nodes[] | select(.Type == "ParamExp" and .Exp.Op? == "@")
+        | r(.Pos.Line; "${var@Q} などの @ 変換は bash 3.2 に無い — printf %q で書く")),
+    ($nodes[] | select((.Index? | type) == "object" and .Index.Type == "UnaryArithm" and .Index.Op == "-")
+        | r(.Pos.Line; "負の添字は bash 3.2 に無い — ${a[${#a[@]}-1]} と書く")),
+    ($nodes[] | select(.Type == "UnaryTest" and .Op == "-v")
+        | r(.Pos.Line; "[[ -v ]] は bash 3.2 に無い — [[ -n ${var+set} ]] と書く")),
+    ($nodes[] | select(.Type == "BinaryCmd" and .Op == "|&")
+        | r(.Pos.Line; "|& は bash 3.2 に無い — 2>&1 | と書く")),
+    ($nodes[] | select(.Type == null and .Op? == "&>>")
+        | r(.Pos.Line; "&>> は bash 3.2 に無い — >>file 2>&1 と書く")),
+    ($nodes[] | select(.Type == null and has("Patterns") and (.Op? | IN(";&", ";;&")))
+        | r(.Pos.Line; "case の ;& と ;;& は bash 3.2 に無い — パターンを分けて書く")),
+    ($nodes[] | select(.Type == "CoprocClause")
+        | r(.Pos.Line; "coproc は bash 3.2 に無い — バックグラウンドのプロセスと一時ファイルで書く"));
+
+# --- printf-newline-substitution
+# コマンド置換は末尾の改行を落とすので "$(printf '\n')" は空文字になる。case のパターンに埋めると `*""*` = `*` に潰れ、
+# 「改行を含む値を拒否する」つもりのガードが全件を拒否する。printf・echo のどの綴りでも、出力が改行だけなら同じ
+def prints_only_newlines:
+    if .[0] == "printf" then
+        (.[1:] | if .[0] == "--" then .[1:] else . end) as $rest
+        | ($rest | length) > 0
+            and ($rest[0] | test("^(?:\\\\n|\n|%s)*$") and test("\\\\n|\n"))
+            and all($rest[1:][]; . == "")
+    elif .[0] == "echo" then all(.[1:][]; . == "")
+    else false end;
+def check_printf_newline_substitution($path; $nodes):
+    $nodes[] | select(.Type == "CmdSubst" and ((.Stmts // []) | length) == 1)
+    | select(.Stmts[0].Cmd.Type == "CallExpr" and ((.Stmts[0].Cmd.Args // []) | length) > 0)
+    | select([.Stmts[0].Cmd.Args[] | word_value] | all(.[]; . != null) and prints_only_newlines)
+    | msg($path; .Pos.Line; "printf-newline-substitution"; "$(printf '\\n') は末尾の改行を落として空文字になる — $'\\n' と書く");
+
+# --- bash-strict-mode
+# 実行するスクリプトは未定義の変数とパイプの途中の失敗を止める。-e は任意: 終了コードに契約を持つスクリプト
+# (PreToolUse のガードなど)は、予期しない失敗が 1 で抜けて契約の外に出ないよう -e を外して自前で判定する。
+# 効くのは先頭で走る set だけ: 後ろや heredoc の本文や関数の中の set は、それより前のコマンドを守らない
+def apply_set($args; $i):
+    if $i >= ($args | length) then .
+    else $args[$i] as $a
+    | if $a == null or $a == "--" or $a == "-" then .
+      elif ($a | test("^[-+][A-Za-z]+$")) then
+          ($a[0:1] == "-") as $on
+          | ($a[1:] | split("")) as $letters
+          | ([$letters[] | select(. == "o")] | length) as $names
+          | (if any($letters[]; . == "u") then .nounset = $on else . end)
+          | reduce range(0; $names) as $k (.;
+              $args[$i + 1 + $k] as $name
+              | if $name == "nounset" then .nounset = $on elif $name == "pipefail" then .pipefail = $on else . end)
+          | apply_set($args; $i + 1 + $names)
+      else . end
+    end;
+def is_set_stmt: .Cmd.Type == "CallExpr" and (.Cmd | call_name) == "set" and (.Negated | not) and (.Background | not);
+def check_bash_strict_mode($path; $ast):
+    ($ast.Stmts // []) as $stmts
+    | ([range(0; $stmts | length) | select($stmts[.] | is_set_stmt | not)] | first // ($stmts | length)) as $n
+    | reduce $stmts[:$n][] as $s ({nounset: false, pipefail: false}; apply_set([$s.Cmd.Args[1:][] | word_value]; 0))
+    | if .nounset and .pipefail then empty
+      else msg($path; 1; "bash-strict-mode"; "先頭の set で set -u と pipefail が有効になっていない — shebang の直後に set -euo pipefail(終了コードに契約があるなら set -uo pipefail)を書く")
+      end;
+
+# --- lib-no-set
+# source 専用の lib(*.bash)が set すると、source した側のシェルオプションを書き換える。関数の中や条件付きの set も、
+# 呼ばれた時点で同じことが起きる。set は呼び出し側に従う。set -- は位置パラメータを置くだけなので当てない
+def check_lib_does_not_set($path; $nodes):
+    $nodes[] | select(.Type == "CallExpr" and call_name == "set" and ((.Args | length) > 1) and ((.Args[1] | word_value) != "--"))
+    | msg($path; .Pos.Line; "lib-no-set"; "source 専用の lib が set して呼び出し側のシェルオプションを書き換える — set を消し、呼び出し側に従う");
+
+# --- claude-file-env
+# Claude Code のフックに CLAUDE_FILE という環境変数は渡らない。読むと空文字のまま静かに no-op になる
+def check_claude_file_env($path; $nodes):
+    $nodes[] | select(.Type == "ParamExp" and .Param.Value == "CLAUDE_FILE")
+    | msg($path; .Pos.Line; "claude-file-env"; "CLAUDE_FILE という環境変数はフックに渡らない — stdin の JSON の .tool_input.file_path を読む");
+
+# --- run-script-chezmoi-add の材料
+# apply の途中で chezmoi add・re-add を呼ぶと source が書き換わり、次の apply でまた走って再帰する。
+# chezmoi のグローバルフラグ(値を取るものはその値も)を飛ばした最初の語をサブコマンドとして読む
+def chezmoi_value_flags: ["-S", "--source", "-D", "--destination", "-c", "--config", "--config-format", "--cache",
+    "-o", "--output", "--persistent-state", "--mode", "-W", "--working-tree", "--color", "--override-data", "--override-data-file"];
+def is_chezmoi_word:
+    word_value as $v
+    | if $v != null then ($v == "chezmoi" or ($v | endswith("/chezmoi")))
+      else (flat_parts | length == 1 and .[0].p.Type == "ParamExp" and (.[0].p.Param.Value | startswith("CHEZMOI")))
+      end;
+def subcommand($i):
+    if $i >= length then null
+    else (.[$i] | word_value) as $v
+    | if $v == null then subcommand($i + 1)
+      elif ($v | startswith("-")) then (if ($v | IN(chezmoi_value_flags[])) then subcommand($i + 2) else subcommand($i + 1) end)
+      else $v end
+    end;
+def chezmoi_add_lines($nodes):
+    [$nodes[] | select(.Type == "CallExpr" and ((.Args // []) | length) > 1 and (.Args[0] | is_chezmoi_word))
+        | select(.Args[1:] | subcommand(0) | . == "add" or . == "re-add") | .Pos.Line];
+# 語の中の $CHEZMOI_SOURCE_DIR/<path>(テンプレートの {{ .chezmoi.sourceDir }} は前処理で ${CHEZMOI_SOURCE_DIR} になる)
+def source_dir_refs($nodes):
+    [$nodes[] | select(has("Parts") and (.Type == null or .Type == "Word")) | flat_parts as $f
+        | range(0; $f | length) as $i
+        | select($f[$i].p.Type == "ParamExp" and $f[$i].p.Param.Value == "CHEZMOI_SOURCE_DIR")
+        | [$f[$i + 1:][] | part_value] | (map(. == null) | index(true)) as $k
+        | (if $k == null then . else .[:$k] end) | join("") | ltrimstr("/") | select(. != "")] | unique;
+
+# --- lib-extension の材料
+# source・. の引数の末尾のパス
+def source_refs($nodes):
+    [$nodes[] | select(.Type == "CallExpr" and (call_name | . == "source" or . == ".") and ((.Args | length) > 1))
+        | {line: .Pos.Line, suffix: (.Args[1] | literal_tail | path_suffix)} | select(.suffix != "")];
+
+def per_file($meta):
+    (input_filename | capture("(?<n>[0-9]+)\\.json$").n | tonumber) as $n
+    | $meta[2 * $n] as $path
+    | ($meta[2 * $n + 1] | split(" ")) as $flags
+    | . as $ast
+    | [.. | objects] as $nodes
+    | {
+        path: $path,
+        run: any($flags[]; . == "run"),
+        violations: [
+            check_var_followed_by_non_ascii($path; $nodes),
+            check_bash4_syntax($path; $nodes),
+            check_printf_newline_substitution($path; $nodes),
+            (if any($flags[]; . == "strict") then check_bash_strict_mode($path; $ast) else empty end),
+            (if any($flags[]; . == "lib") then check_lib_does_not_set($path; $nodes) else empty end),
+            (if any($flags[]; . == "claude") then check_claude_file_env($path; $nodes) else empty end)
+        ],
+        chezmoi_add: chezmoi_add_lines($nodes),
+        source_dir_refs: source_dir_refs($nodes),
+        source_refs: source_refs($nodes)
+    };
+
+($meta | split("\u0000")) as $m
+| [inputs | per_file($m)] as $files
+| ($files[] | .violations[]),
+  # run_ スクリプトと、run_ スクリプトが $CHEZMOI_SOURCE_DIR から呼ぶ追跡済みのスクリプトの chezmoi add
+  ($files[] | select(.run) | .path as $p | .chezmoi_add[]
+    | msg($p; .; "run-script-chezmoi-add"; "run_ スクリプトの chezmoi add は source を書き換えて再帰する — cp と sed で source に直接書く")),
+  ($files[] | select(.run) | .path as $caller | .source_dir_refs[] as $ref
+    | $files[] | select(.path == $ref and (.run | not)) | .path as $p | .chezmoi_add[]
+    | msg($p; .; "run-script-chezmoi-add"; "run_ スクリプト(\($caller))から呼ばれるスクリプトの chezmoi add は source を書き換えて再帰する — cp と sed で source に直接書く")),
+  # source 専用の lib は *.bash に置く。*.sh は実行するスクリプトとして strict mode を求められ、lib-no-set の対象から外れる
+  ($files[] | .path as $p | .source_refs[] as $s
+    | [$files[].path | select(. == $s.suffix or endswith("/" + $s.suffix))]
+    | select(length == 1 and (.[0] | endswith(".sh")))
+    | msg($p; $s.line; "lib-extension"; "source する \(.[0]) の拡張子が .sh — source 専用の lib は .bash にする"))

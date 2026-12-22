@@ -2,7 +2,7 @@
 
 ### `.chezmoiexternal.toml`
 
-Pulls external archives into the managed tree with auto-refresh. The entry list lives in `.chezmoiexternal.toml` itself, with each group's rationale in its comments — do not copy it here, it drifts (ECC selective-pull design: `docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md`). Each entry uses `type = "archive"` (or `archive-file`) with the commit SHA embedded in the GitHub archive URL for supply-chain safety, and Renovate auto-updates these SHAs — see `.claude/rules/renovate-external.md` for the adjacency contract that must be preserved when adding one.
+Pulls external archives into the managed tree with auto-refresh. The entry list lives in `.chezmoiexternal.toml` itself, with each group's rationale in its comments — do not copy it here, it drifts (ECC selective-pull design: `docs/superpowers/specs/2026-09-24-ecc-minimal-install-design.md`). Each entry uses `type = "archive"` (or `archive-file`) with the commit SHA embedded in the GitHub archive URL for supply-chain safety, and Renovate auto-updates these SHAs (`renovate.json` の regex manager に当たらない `url` は `just check-conventions` が落とす。エントリの足し方は `.claude/rules/renovate-external.md`)。
 
 ### Directory Layout
 
@@ -10,7 +10,7 @@ Only directories whose contents carry a contract an `ls` would not reveal are li
 
 | Directory | Purpose |
 |-----------|---------|
-| `.chezmoiscripts/` | All `run_onchange_` scripts live here (not in the source tree root) |
+| `.chezmoiscripts/` | chezmoi の `run_` スクリプトの置き場(外に置くと `just check-conventions` が落とす) |
 | `dot_claude/` | Claude Code config (`~/.claude/`): settings (`settings.json.tmpl`), rules, plugins, scripts (hooks), skills, keybindings |
 | `dot_apm/` | APM (microsoft/apm) global manifest `apm.yml` — declares MCP servers only, deployed to `~/.apm/apm.yml`. Operating contract in `dot_apm/CLAUDE.md` |
 | `dot_config/nono/` | nono sandbox policy: `profiles/claude-seal.json` (the boundary), `packs.txt` (declarative pack list) |

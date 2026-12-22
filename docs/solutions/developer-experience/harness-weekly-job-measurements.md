@@ -13,7 +13,7 @@ tags: [harness, launchd, nono, claude-p, measurement]
 
 ## 背景
 
-週次ジョブ(`dot_claude/scripts/executable_harness-weekly.sh`)の振る舞いの規則は `.claude/rules/harness-weekly.md` にある。この文書は、その規則の前提を実機で確かめた記録で、規則から参照される。記録は測った時点の版(nono・Claude Code・bash)での結果で、版が変われば測り直す。
+週次ジョブ(`dot_claude/scripts/executable_harness-weekly.sh`)の振る舞いの正本は入口スクリプトと lib のコメントで、索引とコードから読めない判断は `.claude/rules/harness-weekly.md` にある。この文書は、その前提を実機で確かめた記録で、コメントとルールから参照される。記録は測った時点の版(nono・Claude Code・bash)での結果で、版が変われば測り直す。
 
 ## 指針
 
@@ -24,7 +24,7 @@ tags: [harness, launchd, nono, claude-p, measurement]
 
 ### 実行中のスクリプトの書き換え(#515)
 
-書き換え方ごとの実測(2026-10-17、`/bin/bash` 3.2.57、nono の外の小さなスクリプト。bash の読み方は nono に依らない): 同じ inode への追記(`>>`)と上書き(`>`)は効く。rename による置き換え(一時ファイル → `mv`)と Claude Code の Edit / Write ツール(inode が変わる)は効かない。包む形とその理由、テストが何を確かめるかは `.claude/rules/harness-weekly.md` の「実行中の run は起動時の内容で動かす」の項にある。そのテストは、包まない形では 3 件とも落ちる。2 行の形(最後の行を `main "$@"` だけにし、`exit` を後ろの別の行に置く)では、最後の行の直前への上書きは書き足した命令が実行されて落ち、本体の途中への上書きは、書き足した命令は実行されないが main が戻った後に bash がずれた位置(コメントの行の途中)から読み、exit 127 で落ちる。2 行の形は、書き足した命令を実行させなくても run を壊しうる。この 3 件は CI(ubuntu、bash 5 系)でも通る。
+書き換え方ごとの実測(2026-10-17、`/bin/bash` 3.2.57、nono の外の小さなスクリプト。bash の読み方は nono に依らない): 同じ inode への追記(`>>`)と上書き(`>`)は効く。rename による置き換え(一時ファイル → `mv`)と Claude Code の Edit / Write ツール(inode が変わる)は効かない。包む形とその理由は `dot_claude/scripts/executable_harness-weekly.sh` の先頭と末尾の main の呼び出しのコメントにあり、`test/harness-weekly.bats` が実行中の書き換えを確かめる。そのテストは、包まない形では 3 件とも落ちる。2 行の形(最後の行を `main "$@"` だけにし、`exit` を後ろの別の行に置く)では、最後の行の直前への上書きは書き足した命令が実行されて落ち、本体の途中への上書きは、書き足した命令は実行されないが main が戻った後に bash がずれた位置(コメントの行の途中)から読み、exit 127 で落ちる。2 行の形は、書き足した命令を実行させなくても run を壊しうる。この 3 件は CI(ubuntu、bash 5 系)でも通る。
 
 ### Eval Case の評価
 

@@ -1,4 +1,5 @@
 # test が作る実行ファイル(stub・fixture adapter)を、内容が同じなら 1 つの inode に寄せる、bats suite 用の helper。
+# set は呼び出し側に従う(bats が決める)。
 #
 # Endpoint Security 製品が入った macOS では、新しく作られたファイルの初回 exec に 1 ファイルあたり 1〜2 秒の
 # 待ちが入る(shebang やサンドボックスの有無によらない)。test ごとに stub を書き直すと、その待ちが

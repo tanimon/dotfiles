@@ -24,7 +24,7 @@ paths:
 
 ## rules の取り込みは `glob` ではなく `include` の明示列挙
 
-第一の理由は連結順序が読めること(その順序が `AGENTS.md` の並びで、Codex の切り捨ては末尾から起きる)。加えて `glob` の**相対**パターンは cwd 相対で評価されるため、`chezmoi apply` の実行位置によっては黙って空リストを返し、ルールが 1 件も入らない `AGENTS.md` を静かに生成する(実測済み。`glob (joinPath .chezmoi.sourceDir "…")` の**絶対**パターンなら cwd に依存しないことも実測済みなので、これは glob を採らない決め手ではなく副次的な理由)。`dot_claude/rules/common/` にファイルを足したら `dot_codex/AGENTS.md.tmpl` にも 1 行足すこと。
+第一の理由は連結順序が読めること(その順序が `AGENTS.md` の並びで、Codex の切り捨ては末尾から起きる)。加えて `glob` の**相対**パターンは cwd 相対で評価されるため、`chezmoi apply` の実行位置によっては黙って空リストを返し、ルールが 1 件も入らない `AGENTS.md` を静かに生成する(実測済み。`glob (joinPath .chezmoi.sourceDir "…")` の**絶対**パターンなら cwd に依存しないことも実測済みなので、これは glob を採らない決め手ではなく副次的な理由)。
 
 ## 検査
 

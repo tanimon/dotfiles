@@ -12,61 +12,24 @@ paths:
 
 Rules for `.chezmoiscripts/` and other shell scripts in this repository.
 
-## Script Header
-
-All scripts must start with:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-```
-
-例外: `source` 専用のライブラリ(`harness/lib/*.bash`・`dot_claude/scripts/lib/*.bash`)は shebang だけを持ち、`set` は呼び出し側
-(source するスクリプト)に従う。ライブラリ側で `set` すると呼び出し側のシェルオプションを書き換える
-副作用になるため。ヘッダコメントに「set は呼び出し側に従う」と明記すること。
-
 ## run_onchange_ Scripts
 
 - Track content hashes in comments: `# gh extensions hash: {{ include "dot_config/gh/extensions.txt" | sha256sum }}`。道具が無いと skip するなら `# gh on PATH: {{ if lookPath "gh" }}yes{{ else }}no{{ end }}` も足す(skip も実行済みと記録されるため)。テストは `test/onchange-tool-on-path.bats`
-- Place all `run_onchange_` scripts in `.chezmoiscripts/` (not the source tree root)
 - Guard for missing tools gracefully — new machines may not have all tools on first apply:
 
 ```bash
 command -v pnpm >/dev/null 2>&1 || { echo "WARNING: pnpm not found, skipping"; exit 0; }
 ```
 
-## Template Scripts (.tmpl)
+## 置き場所とテンプレート
 
-- `.tmpl` scripts are NOT compatible with shellcheck or shfmt (Go template syntax)
-- Pre-commit hooks and CI exclude `.tmpl` files from shell linting
 - Keep template logic minimal — prefer simple conditionals over complex template nesting
-
-## Non-Template Scripts
-
-- Must pass shellcheck and shfmt (`shfmt -i 4`)
-- Place in `scripts/` for repo-only helpers
-- Place in `.chezmoiscripts/` for chezmoi lifecycle scripts
+- `.tmpl` のシェルスクリプトは shellcheck と shfmt の対象外(Go テンプレートの構文を読めない)。検査は `just check-templates` の描画と `just check-conventions` だけ
 - harness sync seam(`harness/bin/`・`harness/lib/`・`harness/adapters/`)は `harness/` 配下に置く(repo-only。adapter は `harness/adapters/<owner>.sh` の契約で `adapter_path` が解決するため `scripts/` に置かない)
 
 ## 「静かに逆の結果になる」bash の書き方
 
 shellcheck も shfmt も通るのに、意図と逆の挙動になる書き方。
-
-### 改行をパターンに埋めるときは `$'\n'`。`"$(printf '\n')"` は使わない
-
-コマンド置換は末尾の改行を落とすので、`"$(printf '\n')"` は**空文字**になる。`case` パターンに埋めると
-`*""*` = `*` に潰れ、「改行を含む値を拒否する」つもりのガードが**全件を拒否**する。
-
-```bash
-# 誤: 空文字に潰れて banner が常に拒否される
-case $banner in *"$(printf '\n')"* | *'-->'*) fail "改行と --> は使えません" ;; esac
-
-# 正: bash の $'...' はリテラルの改行に展開される
-case $banner in *$'\n'* | *'-->'*) fail "改行と --> は使えません" ;; esac
-```
-
-値が JSON 由来なら、そもそも jq 側の `test("[[:cntrl:]]")` でまとめて弾くほうが確実
-(`harness/lib/path.bash` の `HARNESS_RELPATH_REJECT_RE` がその形)。
 
 ### `"$(cmd)"` をそのまま別コマンドの引数にすると、`cmd` の失敗が消える
 
@@ -86,17 +49,6 @@ printf '%s\n' "$content"
 同じ形は `echo "$(...)"`・`foo "$(...)"` すべてに当てはまる。`$(cat f)` を使うのは
 「末尾改行を 1 つに正規化する」目的では正しいので、代入に分けるだけでよい。
 
-## CI Enforcement
-
-These checks run automatically:
-
-- **CI** (`.github/workflows/lint.yml`): Each CI job calls `justfile` recipes directly — local and CI run the exact same commands
-- **Pre-commit** (`.pre-commit-config.yaml`): Runs shellcheck, shfmt, and secretlint automatically before each commit via prek
-- **Local** (`justfile`): `just lint` runs all checks(手元の既定は Slow Suite を除いた `just lint-fast`). Individual recipes: `just shellcheck`, `just shfmt`, `just secretlint`, `just test-modify`, `just test-scripts`, `just check-templates`
-
-`.tmpl` files are excluded from shell linting because Go template syntax is incompatible with shell linters.
-
-
 ## Hook Scripts
 
 Rules for Claude Code hook scripts (`dot_claude/scripts/`).
@@ -107,19 +59,6 @@ Rules for Claude Code hook scripts (`dot_claude/scripts/`).
 - `exit 1` + stderr message — actionable error(ユーザーにだけ見える)
 - `exit 2` + stderr message — モデルに stderr を返して対処させる(`PreToolUse` ではブロック、`PostToolUse` では結果の後に注入)
 - Never `exit 1` without stderr — produces confusing "No stderr output" message in Claude Code
-
-### PostToolUse フックが対象ファイルを知る方法
-
-対象ファイルのパスは環境変数ではなく stdin の JSON(`tool_input.file_path`)で渡される。
-`$CLAUDE_FILE` という環境変数は**存在しない**(v2.1.282 のバイナリに文字列が無く、hooks
-リファレンスの環境変数一覧にも無い。空文字のまま `case` に流れて静かに no-op になる)。
-実例: `dot_claude/scripts/executable_secretlint-guard.sh`。
-
-```bash
-FILE=$(jq -r '.tool_input.file_path // empty') || exit 0
-[[ -z "$FILE" ]] && exit 0
-case "$FILE" in *.go) gofmt -w "$FILE" ;; esac
-```
 
 ### Session Identity
 
@@ -203,17 +142,7 @@ unset すべき変数は `ORCA_PANE_KEY`/`ORCA_AGENT_HOOK_PORT`/`ORCA_AGENT_HOOK
   同じく通ってしまう(bats 1.13.0 で `run bash -c 'echo out; echo diag >&2'` の `lines[1]` が `diag` になることを実測)。
   stdout だけを検査したいときは `run --separate-stderr`(`bats_require_minimum_version 1.5.0` が必要。stderr は
   `$stderr` に入る)を使い、本体を `echo BROKEN` に差し替えて落ちることを一度確かめる。
-- **非ASCIIの `@test` 名は bats-core のロケール依存バグを踏むことがある。** `test/notify.bats`
-  はテスト名に日本語（「許可待ち」など）を含むため、`LC_ALL=C` なしで実行すると登録名と検索名が
-  食い違い、23件中16件しか実行されず exit 1 になる。`justfile` の `test-scripts` レシピが
-  `LC_ALL=C pnpm exec bats test/notify.bats` としているのはこの回避策であり、一見不要に見えても
-  削除しないこと。
 
 ### Reference
 
 - `docs/solutions/integration-issues/claude-code-hook-exit-code-and-stderr-semantics.md`
-
-## Avoiding Recursion
-
-- Never call `chezmoi add` from `run_after_` scripts — this causes infinite recursion
-- Instead, use `cp` + `sed` to write directly to the source directory

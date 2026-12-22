@@ -480,13 +480,16 @@ shell_reader_command_word() {
 # 読みも残すと一致は増える方向にしか動かない。つないだ行は流しながら出し、つなぐ前の行は配列に
 # ためて最後に出す(つないだ行を変数に足していくと、行継続だらけの入力で二乗になる)。
 # 正規化は awk と tr を 1 回通す。bash 3.2 の `${s//…}` は 8 KB で 3 秒かかる(二乗より悪い)ため。
-# 引用符も backslash も無ければ fork しない。正規化に失敗したら一致とみなす(読めないなら確認に倒す)。
+# 引用符も backslash も無ければ正規化を飛ばす。正規化に失敗したら一致とみなす(読めないなら確認に倒す)。
+# 行への分割は、プロセス置換から `read -d '' -a` で読む(呼び出しごとに 1 回 fork する。pipe なので一時ファイルを
+# 使わず、227 KB で 0.05 秒)。
 # here-string は一時ファイルを使う($TMPDIR に書けないと黙って「一致なし」になる)ので使わない。
 # `${s%%$'\n'*}` / `${s#*$'\n'}` の行ループも使わない — 残りの文字列を毎行コピーするので二乗になり、
-# 179 KB に 2.3 秒かかった。改行での単語分割は線形(同じ入力で 0.02 秒)。
+# 179 KB に 2.3 秒かかった。`lines=($text)` の単語分割も使わない — 結果を glob として cwd に展開し、
+# 止めるには set -f が要るが、この lib の set は呼び出し側に従う。
 # 空行は落ちるが、空行に一致させる正規表現は無い。
 _shell_reader_any_line_matches() {
-    local LC_ALL=C text=$1 line regex all restore_glob=0
+    local LC_ALL=C text=$1 line regex all
     local -a lines
     shift
     case "$text" in
@@ -501,15 +504,12 @@ _shell_reader_any_line_matches() {
         ;;
     esac
     local IFS=$'\n'
-    # 分割の結果が glob として cwd に展開されないように、分割の間だけ set -f にする。
-    if [[ $- != *f* ]]; then
-        set -f
-        restore_glob=1
+    read -r -d '' -a lines < <(printf '%s' "$text") || true
+    # 0 行になるのは改行しか無い入力か、読めなかった(fork やリダイレクトの失敗)とき。読めなければ一致とみなす。
+    if [[ ${#lines[@]} -eq 0 ]]; then
+        [[ $text == *[!$'\n']* ]] && return 0
+        return 1
     fi
-    # shellcheck disable=SC2206 # 改行での単語分割そのものが目的
-    lines=($text)
-    [[ $restore_glob -eq 1 ]] && set +f
-    [[ ${#lines[@]} -eq 0 ]] && return 1
     for line in "${lines[@]}"; do
         all=1
         for regex in "$@"; do
