@@ -147,3 +147,12 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+      # lint-fast は Slow Suite を飛ばすので、その対象を変えた push だけ、該当のレシピを走らせる。
+      # どのファイルがどのレシピの対象かはスクリプトが .bats の本文から導くので、files: で絞らない。
+      # require_serial: ファイルを分けて並列に呼ばれると、同じレシピが重複して走る
+      - id: slow-suites
+        name: slow-suites
+        entry: bash scripts/slow-suites-for-files.sh
+        language: system
+        require_serial: true
+        stages: [pre-push]

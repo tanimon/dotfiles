@@ -18,6 +18,7 @@
 | ループの PR は Guarded Path を変えない | `just check-guarded-paths` |
 | Guarded Path のシェルスクリプトが使うスクリプトと、そのテストも Guarded Path に載せる | `just test-guarded-paths`(参照から導く。シェル以外の依存は見ない) |
 | 新しい suite は `lint:` と `.github/workflows/lint.yml` の両方に足す | `just test-ci-parity` |
+| Slow Suite が検査する対象を変えたら、そのレシピも手元で流す(`lint-fast` は飛ばす) | pre-push の `slow-suites` フック(`scripts/slow-suites-for-files.sh`。フックの無い `@claude` の実行では CI の全件だけが止める) |
 | work 用 org 名とローカルアカウント名を書かない | `just scan-sensitive` |
 | Claude Code の Bash ツールで、bash の書き方(`G="git -c x"; $G add`・クォートしない glob や `?` を含む URL・`=` で始まる語・`$VAR:h`)が zsh に化けない | `dot_config/zsh/claude-code.zsh` の option(`test/claude-code-zsh.bats`) |
 | `git push` の破壊的な綴り(force / delete / `+refspec` など)を通さない | `PreToolUse` の `executable_git-push-guard.sh`(`test/git-push-guard.bats`) |

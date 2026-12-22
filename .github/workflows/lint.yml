@@ -227,6 +227,7 @@ jobs:
           actionlint: 'true'
       - run: just actionlint
       - run: just test-ci-parity
+      - run: just test-slow-suites
 
   zizmor:
     name: zizmor
