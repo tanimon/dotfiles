@@ -77,6 +77,202 @@ strict_header() {
     assert_success
 }
 
+@test "pipefail-early-exit: パイプの右側の grep -q・head・sed q・awk exit で落ちる" {
+    {
+        strict_header
+        cat <<'EOF'
+if printf '%s\n' "$big" | grep -qxF needle; then :; fi
+first=$(printf '%s\n' "$big" | sort | head -n1)
+git log | sed 5q
+git log | awk '/x/ { print; exit }'
+git log | LC_ALL=C grep -m1 x | wc -l
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_failure
+    for line in 3 4 5 6 7; do
+        assert_output --partial "scripts/p.sh:$line: [pipefail-early-exit]"
+    done
+}
+
+@test "pipefail-early-exit: source 専用の lib でも落ちる" {
+    printf '# set は呼び出し側に従う\nf() { git remote | grep -q origin; }\n' | put scripts/l.bash
+    run scan
+    assert_failure
+    assert_output --partial 'scripts/l.bash:2: [pipefail-early-exit]'
+}
+
+@test "pipefail-early-exit: 入力を読み切る形・here-string・終了コードを捨てる形では落ちない" {
+    {
+        strict_header
+        cat <<'EOF'
+if grep -q needle <<<"$big"; then :; fi
+git log | grep -c x
+git log | grep -e -q
+git log | tail -n 1
+git log | head -n -1
+git log | sed 's/a/q/'
+git log | awk '{ n++ } END { exit n }'
+git log | sort | head -n 5 || true
+echo '| grep -q x'
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_success
+}
+
+@test "pipefail-early-exit: 変数を含む sed・awk のプログラム、パスや env 越しの起動、{ } と ( ) の中でも落ちる" {
+    {
+        strict_header
+        cat <<'EOF'
+git log | sed "${n}q"
+git log | sed -n "${n}{p;q;}"
+git log | sed "/$pat/q"
+git log | awk "NR==$n {print; exit}"
+git log | awk -v s="$x" '/"/ { print "a"; exit 1 }'
+git log | /usr/bin/grep -q x
+git log | env -u A LC_ALL=C grep -q x
+git log | command grep "$pat" -q
+git log | { head -n 1; }
+git log | (head -n "$n"; echo done)
+if { git log | grep -q x && echo y; } || true; then :; fi
+x=$(git log | grep -q x && echo y) || true
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_failure
+    for line in 3 4 5 6 7 8 9 10 11 12 13 14; do
+        assert_line --partial "scripts/p.sh:$line: [pipefail-early-exit]"
+    done
+}
+
+@test "pipefail-early-exit: 語としての exit・標準入力から読むパターン・終了コードが捨てられる位置では落ちない" {
+    {
+        strict_header
+        cat <<'EOF'
+git log | awk '/exit code/ { n++ } END { print n }'
+git log | awk '{ print "exit " $1 } # exit'
+git log | awk '$2 == "exit" { n++ } $3 ~ /[/] exit/ { n++ }'
+git log | awk -v word=exit '{ print word }'
+git log | grep -qxFf - list
+git log | { head -n 1; cat >/dev/null; }
+git log | sed "s/$a/$b/"
+git log | head -n "-$n"
+x=$(git log | head -n1) || true
+{ git log | head -n 1; } || true
+[[ -z $x ]] && git log | head -n 1 || true
+while read -r l; do :; done < <(git log | head -n5)
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_success
+}
+
+@test "lint-tool-skip: justfile と pre-commit の hook が、道具の無いときに検査を飛ばすと落ちる" {
+    printf 'zizmor:\n    if command -v zizmor >/dev/null; then zizmor .; else echo skipping; fi\nshfmt:\n    command -v shfmt || { echo skip; exit 0; }\n' | put justfile
+    printf "      entry: bash -c 'if command -v just &>/dev/null; then just x; else echo skipping; fi' --\n" | put .pre-commit-config.yaml
+    run scan
+    assert_failure
+    assert_output --partial 'justfile:2: [lint-tool-skip]'
+    assert_output --partial 'justfile:4: [lint-tool-skip]'
+    assert_output --partial '.pre-commit-config.yaml:1: [lint-tool-skip]'
+}
+
+@test "lint-tool-skip: 道具が無いと失敗する形と、検査を飛ばさない分岐では落ちない" {
+    printf '%s\n' 'jobs := `command -v parallel >/dev/null 2>&1 && echo "--jobs 4" || true`' '# if command -v x はコメント' \
+        '_require tool:' '    command -v {{tool}} >/dev/null || { echo missing >&2; exit 1; }' | put justfile
+    run scan
+    assert_success
+}
+
+@test "lint-tool-skip: 複数行・&& と ||・[ ] の中・type と hash の綴りでも、道具が無いと成功する形で落ちる" {
+    put justfile <<'EOF'
+multi:
+    #!/usr/bin/env bash
+    command -v x >/dev/null || {
+        echo skipping
+        exit 0
+    }
+    x .
+chain:
+    command -v x >/dev/null && x . || echo skipping
+empty:
+    if [ -z "$(command -v x)" ]; then echo skipping; exit 0; fi
+executable:
+    if [ -x "$(command -v x)" ]; then x .; fi
+double-bracket:
+    [[ -n "$(command -v x)" ]] || exit 0
+type:
+    type x >/dev/null 2>&1 || { echo skipping; exit 0; }
+hash:
+    @hash x || exit 0
+negated:
+    ! command -v x && { echo skipping; exit; }
+or-run base="main" *files:
+    [ -z "$(command -v x)" ] || x {{ files }}
+EOF
+    put .pre-commit-config.yaml <<'EOF'
+# 先頭のコメント
+repos:
+  - repo: local
+    hooks:
+      - id: a
+        entry: bash -c 'command -v x || exit 0; x "$@"' --
+      - id: b
+        entry: bash
+        args: [-c, 'if command -v x; then x .; fi']
+EOF
+    run scan
+    assert_failure 1
+    for line in 3 9 11 13 15 17 19 21 23; do
+        assert_line --partial "justfile:$line: [lint-tool-skip]"
+    done
+    assert_line --partial '.pre-commit-config.yaml:6: [lint-tool-skip]'
+    assert_line --partial '.pre-commit-config.yaml:8: [lint-tool-skip]'
+    assert_line --partial '11 件の規約違反'
+}
+
+@test "lint-tool-skip: 道具が無いと失敗する分岐・代わりの道具・速くするだけの分岐では落ちない" {
+    put justfile <<'EOF'
+fail:
+    if ! command -v x >/dev/null; then echo "x が無い" >&2; exit 1; fi
+fail-else:
+    if command -v x; then x .; else echo "x が無い" >&2; exit 1; fi
+fail-bare:
+    command -v x || exit
+fail-empty:
+    [ -n "$(command -v x)" ] || { echo "x が無い"; false; }
+speed:
+    #!/usr/bin/env bash
+    jobs=
+    if command -v parallel >/dev/null; then jobs="--jobs $(getconf _NPROCESSORS_ONLN)"; fi
+    bats $jobs test
+fallback:
+    if command -v gsed; then gsed -n p f; else sed -n p f; fi
+other:
+    #!/usr/bin/env python3
+    print("if command -v x")
+quoted:
+    echo 'command -v x || exit 0'
+EOF
+    printf 'repos:\n  - hooks:\n      - entry: bash -c "command -v x || exit 1"\n      - entry: "(["\n' | put .pre-commit-config.yaml
+    run scan
+    assert_success
+}
+
+@test "リポジトリの lint のレシピは、道具が PATH に無ければ失敗する" {
+    local root="$BATS_TEST_DIRNAME/.." tool bin="$BATS_TEST_TMPDIR/bin"
+    # just が justfile を読むのに要るコマンドだけを置いた PATH。lint の道具はどこからも見つからない
+    mkdir -p "$bin"
+    for tool in sh bash env find tr getconf; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    ln -s "$(mise which just 2>/dev/null || command -v just)" "$bin/just"
+    for tool in shellcheck shfmt actionlint zizmor; do
+        PATH="$bin" run just --justfile "$root/justfile" "$tool"
+        assert_failure
+        assert_output --partial "$tool が PATH に無い"
+    done
+}
+
 @test "bash-strict-mode: set -u と pipefail が無い bash スクリプトで落ちる" {
     printf '#!/usr/bin/env bash\nset -e\n' | put scripts/d.sh
     run scan

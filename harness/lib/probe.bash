@@ -11,7 +11,9 @@
 
 # version_lt A B: semver A < B なら 0(sort -V で比較)
 version_lt() {
-    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]
+    local sorted
+    sorted=$(printf '%s\n%s\n' "$1" "$2" | sort -V) || return 1
+    [ "$1" != "$2" ] && [ "${sorted%%$'\n'*}" = "$1" ]
 }
 
 # extract_version TEXT: 最初の X.Y.Z を出力。無ければ return 1

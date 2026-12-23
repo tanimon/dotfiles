@@ -197,13 +197,6 @@ source_with_siblings() {
     assert_line --partial 'harness-pr-body.bash lacks the PR body sections; run chezmoi apply'
 }
 
-@test "この lib とその bats は Guarded Path に載っている" {
-    run bash "$REPO_ROOT/scripts/check-guarded-paths.sh" --uncovered "$REPO_ROOT/scripts/guarded-paths.txt" \
-        dot_claude/scripts/lib/harness-loop-pr.bash test/harness-loop-pr.bats
-    assert_success
-    assert_output ''
-}
-
 # publish_fixture は Loop PR の module の入口の検査の fixture。git は実物を使い、origin は使い捨ての bare リポジトリにする。
 # gh と pnpm は PATH に置いた偽物、Rule Ledger のスクリプトは書き出す件数を STUB_LEDGER_EXPORT で決める偽物、再発率の
 # スクリプトは推移の節を出し、書き出す記録を STUB_RATES_EXPORT で決める偽物、Eval Case の評価のスクリプトは結果と節を書くだけの

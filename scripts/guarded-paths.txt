@@ -5,9 +5,9 @@
 # ファイルを足せるが、既存のファイルの変更・削除・移動は落とす。# で始まる行と空行は無視する。
 # この照合の規則の正本は scripts/check-guarded-paths.sh の touches_guarded_path で、ここの説明はその要約。
 #
-# Guarded Path を足し忘れたことを機械的に検出する仕組みは無く、足す PR のレビューで確かめる。
-# 週次ジョブが読み込む lib は、それぞれの bats に「この lib とその bats は Guarded Path に載っている」のテストがあり、
-# ガードの問い合わせのモード(check-guarded-paths.sh --uncovered)で確かめる。新しい lib を足すときは同じテストも足す。
+# ここに載ったシェルスクリプトが使うスクリプトと、それぞれのテスト(test/<名前>.bats)と、ここに載った .bats が load する
+# helper の足し忘れは、test/check-guarded-paths.bats が参照から導いて落とす。シェルスクリプト以外(設定・データ・node の
+# スクリプト)の足し忘れは検出しないので、足す PR のレビューで確かめる。
 # ガードは base 側の版を読むので、足した行はマージ後に効く。
 
 # ガード自身。一覧・判定・テストを書き換えられると、ガードを外せる
@@ -16,6 +16,8 @@ scripts/check-guarded-paths.sh
 test/check-guarded-paths.bats
 # ガードのテストが依存するもの。assert_failure などや bats の版を差し替えると、テストが空振りで緑になる
 test/helpers/setup.bash
+# 週次ジョブ・分類器・Eval Case のテストが、偽のコマンドを置くのに使う。置くものを差し替えると、テストが空振りで緑になる
+test/helpers/exec-cache.bash
 package.json
 pnpm-lock.yaml
 
@@ -145,6 +147,12 @@ test/fixtures/harness-eval-cases/
 # 触れたら週次ジョブが PR を作らずに失敗する(lib/harness-loop-pr.bash が呼ぶ Review Outcome の lib の分類)
 dot_claude/scripts/executable_harness-rule-ledger.sh
 test/harness-rule-ledger.bats
+# Rule Ledger が記録を書き出してよいかの判定(仕事の文脈の漏れ)に使うスキャナとパターン。Rule Ledger は base の revision の
+# 版を取り出して使うので、ループの PR が緩めるとマージ後の判定が緩む。allowlist(scripts/sensitive-allowlist.txt)は載せない。
+# ループの書くルールが例を引用するたびに足す必要があり、足した行は PR の差分として人のレビューで確かめる
+scripts/scan-sensitive-info.sh
+scripts/sensitive-patterns.txt
+test/scan-sensitive-info.bats
 # Verdict の CLI(ADR 0017)。判定の記録の読み方を書き換えると、Rule Ledger が記録する採用を選び替えられる。
 # 週次ジョブは claude の後に Integrity Snapshot の入口(lib/harness-integrity.bash)を通して呼ぶ
 dot_claude/scripts/executable_harness-verdict.sh

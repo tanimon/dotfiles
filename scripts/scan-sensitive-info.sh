@@ -177,7 +177,7 @@ is_allowed() {
     [[ ${#allow_paths[@]} -eq 0 ]] && return 1
     for i in "${!allow_paths[@]}"; do
         [[ ${allow_paths[$i]} == '*' || $file == *"${allow_paths[$i]}" ]] || continue
-        printf '%s' "$content" | grep -qE -e "${allow_regexes[$i]}" && return 0
+        grep -qE -e "${allow_regexes[$i]}" <<<"$content" && return 0
     done
     return 1
 }
