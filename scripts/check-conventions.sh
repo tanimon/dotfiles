@@ -226,7 +226,7 @@ check_shell() {
         report "$f:$line: [shell-parse] shfmt が構文を読めない(${message}) — 構文を直す(テンプレートのアクションは 1 行に収める)"
     done
     ((n)) || return 0
-    jq -n -r --rawfile meta "$WORK/shell-meta" -f "$PROGRAMS/shell.jq" "$WORK"/ast/*.json >"$WORK/shell.out" ||
+    jq -n -r --rawfile meta "$WORK/shell-meta" -L "$PROGRAMS" -f "$PROGRAMS/shell.jq" "$WORK"/ast/*.json >"$WORK/shell.out" ||
         die "jq(shell.jq)が失敗した"
     report_file "$WORK/shell.out"
 }
@@ -415,11 +415,96 @@ check_modify_os_guard() {
     done
 }
 
+# 検査の道具が無いときに飛ばして成功する分岐(判定と理由は tool-skip.jq)。justfile のレシピの本文と pre-commit の
+# entry を、行番号を保ったままシェルのプログラムとして 1 つずつ取り出して見る
+extract_recipes() { # <justfile> <出力先のディレクトリ>
+    # 本文は字下げされた行。{{ … }} は語に置き換え、1 行ずつ走るレシピでは行頭の @ と - を外す。
+    # shebang が sh か bash でないレシピは見ない
+    awk -v dir="$2" '
+        function finish() {
+            if (body == "") return
+            printf "%s", body >(dir "/" start ".sh")
+            close(dir "/" start ".sh")
+            body = ""
+        }
+        /^[^ \t#]/ { finish(); in_recipe = 0 }
+        /^[@_A-Za-z]/ && /:/ && !/^[^:]*:=/ { in_recipe = 1; start = NR; indent = ""; skip = 0; shebang = 0; next }
+        !in_recipe { next }
+        {
+            line = $0
+            if (body == "" && !skip && line ~ /[^ \t]/) {
+                match(line, /^[ \t]*/)
+                indent = substr(line, 1, RLENGTH)
+                for (i = 1; i < NR; i++) body = body "\n"
+                shebang = line ~ /^[ \t]*#!/
+                if (shebang && line !~ /(\/|[ \t])(ba)?sh([ \t]|$)/) { skip = 1; body = "" }
+            }
+            if (skip || body == "") next
+            if (index(line, indent) == 1) line = substr(line, length(indent) + 1)
+            if (!shebang) sub(/^[@-]+/, "", line)
+            gsub(/[{][{][^}]*[}][}]/, "JUST_EXPR", line)
+            body = body line "\n"
+        }
+        END { finish() }' "$1"
+}
+
+check_lint_tool_skip() {
+    local dir=$WORK/tool-skip f program line hook entry script skipped
+    mkdir -p "$dir/recipes" "$dir/hooks"
+    if [[ -f justfile ]]; then
+        extract_recipes justfile "$dir/recipes" || die "justfile のレシピを取り出せない"
+        for program in "$dir"/recipes/*.sh; do
+            [[ -e $program ]] || continue
+            shfmt -ln bash --to-json <"$program" >"$program.json" 2>"$WORK/shfmt.err" ||
+                die "justfile のレシピを読めない: $(<"$WORK/shfmt.err")"
+        done
+        tool_skips justfile "$dir"/recipes/*.json
+    fi
+    f=.pre-commit-config.yaml
+    [[ -f $f ]] || return 0
+    # yq の line は、ファイルの先頭に続くコメントと空行を数えない
+    skipped=$(awk '!/^[ \t]*(#|$)/ { exit } { n++ } END { print n + 0 }' "$f") || die "awk が失敗した: $f"
+    skipped=$skipped yq -o json -I 0 '[.. | select(tag == "!!map" and has("entry")) | {"line": ((.entry | line) + env(skipped)), "entry": .entry, "args": (.args // [])}]' \
+        "$f" >"$dir/hooks.json" || die "yq が失敗した: $f"
+    # 道具を探す語が無い hook は当たらないので、構文木にする前に外す
+    jq -c '.[] | select([.entry, .args[]] | join(" ") | test("\\b(command|which|type|hash)\\b"))' \
+        "$dir/hooks.json" >"$dir/hooks.jsonl" || die "jq が失敗した: $f"
+    while IFS= read -r hook; do
+        line=$(jq -r '.line' <<<"$hook") || die "jq が失敗した: $f"
+        entry=$(jq -r '.entry' <<<"$hook") || die "jq が失敗した: $f"
+        # entry はコマンドとは限らない(pygrep の正規表現など)。シェルとして読めないものは見ない
+        shfmt -ln bash --to-json <<<"$entry" >"$dir/hooks/$line.json" 2>/dev/null || continue
+        # bash -c に渡すスクリプト。引用符の中なので、取り出して読み直す
+        script=$(jq -r --argjson hook "$hook" -L "$PROGRAMS" 'include "words";
+            ([(.Stmts // [])[0].Cmd.Args[]? | word_value] + $hook.args) as $words
+            | select(any($words[]; . != null and test("(^|/)(ba|z)?sh$")))
+            | ([$words[] | . != null and test("^-[A-Za-z]*c$")] | index(true)) as $c
+            | select($c != null) | $words[$c + 1] // empty' "$dir/hooks/$line.json") || die "jq が失敗した: $f"
+        [[ -n $script ]] || continue
+        awk -v n="$line" 'BEGIN { while (n-- > 1) print "" }' >"$dir/hooks/$line.sh" || die "awk が失敗した"
+        printf '%s\n' "$script" >>"$dir/hooks/$line.sh"
+        shfmt -ln bash --to-json <"$dir/hooks/$line.sh" >"$dir/hooks/$line.json" 2>"$WORK/shfmt.err" ||
+            die "$f:$line の bash -c のスクリプトを読めない: $(<"$WORK/shfmt.err")"
+        tool_skips "$f" "$dir/hooks/$line.json"
+    done <"$dir/hooks.jsonl"
+}
+
+tool_skips() { # <報告に書くパス> <構文木>…
+    local path=$1
+    shift
+    # レシピが 1 本も無ければ、glob が展開されずに残る
+    [[ -e $1 ]] || return 0
+    jq -n -r --arg path "$path" -L "$PROGRAMS" -f "$PROGRAMS/tool-skip.jq" "$@" >"$WORK/tool-skip.out" ||
+        die "jq(tool-skip.jq)が失敗した: $path"
+    report_file "$WORK/tool-skip.out"
+}
+
 check_run_script_location
 check_chezmoiremove_glob
 check_repo_only_ignored
 check_modify_os_guard
 check_shell
+check_lint_tool_skip
 check_lib_header
 check_claude_file_env_text
 check_workflows

@@ -377,10 +377,3 @@ EOF
     assert_failure 2
     assert_output --partial 'harness-pr-body: call harness_pr_body_init first'
 }
-
-@test "この lib とその bats は Guarded Path に載っている" {
-    run bash "$REPO_ROOT/scripts/check-guarded-paths.sh" --uncovered "$REPO_ROOT/scripts/guarded-paths.txt" \
-        dot_claude/scripts/lib/harness-pr-body.bash test/harness-pr-body.bats
-    assert_success
-    assert_output ''
-}

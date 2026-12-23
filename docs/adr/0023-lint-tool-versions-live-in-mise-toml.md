@@ -30,4 +30,4 @@ lint が使うツール(shellcheck・shfmt・actionlint・zizmor・just・yq)の
 - `security-alerts.yml` の sweep job も just を curl で直接入れるのをやめ、`setup-lint` を使う。prompt が `just lint` を指示するので、lint.yml の job が要る input をすべて渡す。`contents: write` を持つ job で `pnpm install` が走るが、`package.json` と `pnpm-lock.yaml` は lint.yml の job と同じものを使う。
 - グローバルの mise 設定が変わると、`run_onchange_after_mise-install.sh.tmpl` が `$HOME` で `mise install` を実行する。mise が一度も入れていないツールは shim が無く、リポジトリの中でも PATH 上の別の導入元が黙って使われるため。mise が無ければ警告して skip する。skip しても実行済みと記録されるので、スクリプトは mise が PATH にあるかを描画に含め、mise が現れた次の apply で内容が変わって走り直す。
 - `darwin/Brewfile` から行を消しても、既存のマシンに入っている Homebrew 版は消えない。`chezmoi apply` でグローバルの mise に入った後、手で `brew uninstall` する。
-- ツールが無いときに黙って skip する箇所(pre-commit の hook、`just shellcheck`)は残る。mise の shims が PATH に無い文脈では skip する。この決定の範囲外(#608)。
+- mise の shims が PATH に無い文脈(GUI の git クライアントなど)では、pre-commit の hook と `just` の lint レシピは skip せず失敗する。skip すると、検査していないことが緑に紛れるため。その文脈で commit するには shims を PATH に足す。

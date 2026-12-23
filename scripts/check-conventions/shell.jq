@@ -7,31 +7,9 @@
 # 行ではなく構文木で見るのは、引用符・heredoc・コメント・関数の中・綴りの揺れを、bash が読むとおりに区別するため。
 # 単一引用符と <<'EOF' の本文は SglQuoted か Lit になり、展開(ParamExp)にもコマンド(CallExpr)にもならない。
 
+include "words";
+
 def msg($path; $line; $rule; $text): "\($path):\($line): [\($rule)] \($text)";
-
-# 語の値。展開を含む語は値が決まらないので null
-def lit_unquoted: gsub("\\\\\n"; "") | gsub("\\\\(?<c>[\\s\\S])"; "\(.c)");
-def lit_dq: gsub("\\\\\n"; "") | gsub("\\\\(?<c>[$`\"\\\\])"; "\(.c)");
-def ansi_c: gsub("\\\\n"; "\n") | gsub("\\\\t"; "\t") | gsub("\\\\'"; "'") | gsub("\\\\\\\\"; "\\");
-# 二重引用符の中身を外に開いた部品の並び。dq は二重引用符の中にあったか
-def flat_parts: [(.Parts // [])[] | if .Type == "DblQuoted" then ((.Parts // [])[] | {p: ., dq: true}) else {p: ., dq: false} end];
-def part_value:
-    if .p.Type == "Lit" then (.dq as $dq | .p.Value | if $dq then lit_dq else lit_unquoted end)
-    elif .p.Type == "SglQuoted" then (.p.Dollar as $ansi | .p.Value // "" | if $ansi then ansi_c else . end)
-    else null end;
-def word_value:
-    if type == "object" and has("Parts") then ([flat_parts[] | part_value] | if any(.[]; . == null) then null else join("") end)
-    else null end;
-# 語の末尾の、展開を含まない部分(source "$(dirname "$0")/lib/x.sh" の /lib/x.sh)
-def literal_tail:
-    [flat_parts[] | part_value] | reverse | (map(. == null) | index(true)) as $k
-    | (if $k == null then . else .[:$k] end) | reverse | join("");
-# ../ や ./ を外した、パスの末尾の部分
-def path_suffix:
-    split("/") | (to_entries | map(select(.value == "" or .value == "." or .value == "..") | .key) | max) as $k
-    | (if $k == null then . else .[$k + 1:] end) | join("/");
-
-def call_name: (.Args // [])[0] | word_value;
 
 # --- bash32-var-non-ascii
 # bash 3.2(macOS の /bin/bash)は `$VAR件` の非 ASCII バイトを変数名に吸い込み、別の変数への参照にする。
@@ -92,6 +70,87 @@ def check_printf_newline_substitution($path; $nodes):
     | select(.Stmts[0].Cmd.Type == "CallExpr" and ((.Stmts[0].Cmd.Args // []) | length) > 0)
     | select([.Stmts[0].Cmd.Args[] | word_value] | all(.[]; . != null) and prints_only_newlines)
     | msg($path; .Pos.Line; "printf-newline-substitution"; "$(printf '\\n') は末尾の改行を落として空文字になる — $'\\n' と書く");
+
+# --- pipefail-early-exit
+# pipefail の下で、入力を読み切る前に終わるコマンドをパイプの右側に置くと、上流が SIGPIPE(rc=141)で死に、それが
+# パイプライン全体の終了コードになる。条件の中なら黙って誤った分岐に進み、外なら set -e がメッセージなしで止める。
+# 上流の出力が小さいうちはまれにしか起きないので、小さな fixture のテストでは気づけない。
+# 終了コードが捨てられる位置(discarded)のパイプは、上流が途中で死んでも結果が変わらないので当てない
+#
+# 語の並びの先頭を、実際に走るコマンドの名前にする。command・exec・env とそのオプション、パスのディレクトリを外す
+def drop_env_options:
+    if length == 0 then .
+    elif .[0].text | IN("-u", "--unset", "-C", "--chdir") then .[2:] | drop_env_options
+    elif .[0].text | test("^(-|[A-Za-z_][A-Za-z0-9_]*=)") then .[1:] | drop_env_options
+    else . end;
+def unwrap_command:
+    (.[0].value // "" | split("/") | last // "") as $name
+    | if $name == "env" then .[1:] | drop_env_options | unwrap_command
+      elif $name == "command" or $name == "exec" then .[1:] | until(length == 0 or (.[0].text | startswith("-") | not); .[1:]) | unwrap_command
+      else [$name] + [.[1:][].text] end;
+def reader_words: [(.Args // [])[] | {value: word_value, text: word_text}] | unwrap_command;
+# awk の引数のうちプログラムの語。-f で読むプログラムは見えないので空にする
+def awk_program:
+    if length == 0 then ""
+    elif .[0] | IN("--", "-e", "--source") then .[1] // ""
+    elif .[0] | IN("-v", "-F", "--assign", "--field-separator") then .[2:] | awk_program
+    elif .[0] | test("^(-f|--file)") then ""
+    elif .[0] | test("^-.") then .[1:] | awk_program
+    else .[0] end;
+# awk の文字列・正規表現・コメントを空の文字列に置き換える。/ は、式の始まりに置かれたときだけ正規表現と読む
+def awk_code:
+    gsub("(?<before>(?:^|[(,!~&|{};\\n])[ \\t]*)/(?:\\\\.|\\[\\^?\\]?[^\\]\\n]*\\]|[^/\\\\\\n])+/|\"(?:\\\\.|[^\"\\\\])*\"|#[^\\n]*";
+        "\(.before // "")\"\"");
+def reads_partially:
+    .[0] as $name
+    | .[1:] as $words
+    | if $name | IN("grep", "egrep", "fgrep") then
+          # -e や -f のように値を取る文字の後ろは、同じ語の残りも次の語も値なので、フラグとして読まない
+          any(range(0; ($words | index("--")) // ($words | length)) as $i
+              | select($i == 0 or ($words[$i - 1] | test("^-[^-]*[efABCdD]$") | not)) | $words[$i];
+              . == "--quiet" or . == "--silent" or startswith("--max-count") or test("^-[^-efABCdD]*[qm]"))
+          # -f - は標準入力をパターンとして末尾まで読む
+          and (any(range(0; $words | length) as $i | $words[$i:$i + 2];
+              (.[0] | test("^-[^-efABCdD]*f-$|^--file=-$")) or ((.[0] | test("^-[^-efABCdD]*f$|^--file$")) and .[1] == "-")) | not)
+      # head -n -5 と head -c -5 は末尾まで読む
+      elif $name == "head" then ($words | join(" ") | test("(^| )(-[nc] ?|--(lines|bytes)[= ])-[0-9]") | not)
+      elif $name == "sed" then any($words[]; test("(^|[;{0-9$/!\\s])[qQ]\\s*[0-9]*\\s*($|[;}\\n])"))
+      # END の中の exit は、入力を読み切った後に走る
+      elif $name == "awk" then
+          $words | awk_program | awk_code | sub("(^|[^A-Za-z_])END\\s*\\{[\\s\\S]*"; "") | test("(^|[^A-Za-z0-9_$])exit($|[^A-Za-z0-9_])")
+      else false end;
+def pipe_chain: select(.Type? == "BinaryCmd" and .Op == "|") | ., (.X.Cmd | pipe_chain), (.Y.Cmd | pipe_chain);
+# パイプの右側で標準入力を読むコマンド。右に入れ子のパイプと && と || では左側が読む。{ } と ( ) は、
+# 後ろに続くのが標準入力を読まない文だけのとき、先頭の文が読む
+def reader:
+    if .Type? == "BinaryCmd" then .X.Cmd | reader
+    elif .Type? == "Block" or .Type? == "Subshell" then
+        (.Stmts // []) as $stmts
+        | select(($stmts | length) > 0 and all($stmts[1:][].Cmd;
+            .Type? == "CallExpr" and (call_name | IN("echo", "printf", "true", ":", "exit", "return"))))
+        | $stmts[0].Cmd | reader
+    elif .Type? == "CallExpr" then .
+    else empty end;
+# 終了コードが捨てられるコマンド(入力)の中で、同じように捨てられるパイプ。&& と || の左側は、終了コードで分岐するので
+# 捨てられない。$all は、set -e が効かず { } の途中の文の終了コードも捨てられるか
+def discarded($all):
+    if .Type? == "BinaryCmd" then (if .Op == "|" then pipe_chain | .OpPos.Offset else .Y.Cmd | discarded($all) end)
+    elif .Type? == "Block" or .Type? == "Subshell" then
+        (.Stmts // []) | (if $all then . else .[-1:] end)[].Cmd | discarded($all)
+    # x=$(…) の終了コードは、$(…) の最後の文の終了コード
+    elif .Type? == "CallExpr" and ((.Args // []) | length) == 0 then
+        (.Assigns // [])[].Value | select(. != null) | flat_parts | .[].p | select(.Type == "CmdSubst")
+        | (.Stmts // []) | (if $all then . else .[-1:] end)[].Cmd | discarded($all)
+    else empty end;
+def check_pipefail_early_exit($path; $nodes):
+    [($nodes[] | select(.Type == "BinaryCmd" and .Op == "||" and .Y.Cmd.Type? == "CallExpr" and (.Y.Cmd | call_name | IN("true", ":")))
+        | .X.Cmd | discarded(true)),
+     # <(…) の終了コードは誰も見ない
+     ($nodes[] | select(.Type == "ProcSubst") | (.Stmts // [])[-1:][].Cmd | discarded(false))] as $ignored
+    | $nodes[] | select(.Type == "BinaryCmd" and .Op == "|") | select(.OpPos.Offset | IN($ignored[]) | not)
+    | .Y.Cmd | reader | .Pos.Line as $line
+    | reader_words | select(reads_partially)
+    | msg($path; $line; "pipefail-early-exit"; "パイプの右側の \(.[0]) が入力を読み切らずに終わる(上流が SIGPIPE で死に、pipefail がそれを終了コードにする) — 出力を変数に取り、\(.[0]) … <<<\"$var\" か ${var%%$'\\n'*} で読む");
 
 # --- bash-strict-mode
 # 実行するスクリプトは未定義の変数とパイプの途中の失敗を止める。-e は任意: 終了コードに契約を持つスクリプト
@@ -194,6 +253,7 @@ def per_file($meta):
             check_printf_newline_substitution($path; $nodes),
             (if any($flags[]; . == "strict") then check_bash_strict_mode($path; $ast) else empty end),
             (if any($flags[]; . == "modify") then check_modify_errexit($path; $ast) else empty end),
+            (if any($flags[]; . == "strict" or . == "lib") then check_pipefail_early_exit($path; $nodes) else empty end),
             (if any($flags[]; . == "lib") then check_lib_does_not_set($path; $nodes) else empty end),
             (if any($flags[]; . == "claude") then check_claude_file_env($path; $nodes) else empty end)
         ],

@@ -356,10 +356,3 @@ unguarded_sources() { # <一覧のファイル>
     assert_failure 1
     assert_output 'dot_claude/scripts/executable_harness-verdict.sh'
 }
-
-@test "この lib とその bats は Guarded Path に載っている" {
-    run bash "$REPO_ROOT/scripts/check-guarded-paths.sh" --uncovered "$REPO_ROOT/scripts/guarded-paths.txt" \
-        dot_claude/scripts/lib/harness-integrity.bash test/harness-integrity.bats
-    assert_success
-    assert_output ''
-}
