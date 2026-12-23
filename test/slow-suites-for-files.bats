@@ -62,6 +62,17 @@ slow() {
     assert_output ''
 }
 
+@test "拡張子の無い設定ファイルは親ディレクトリまで見て、同じ語が出るだけの .bats は選ばない" {
+    printf 'git config user.name t\n' >"$REPO/test/a.bats"
+    printf 'cat dot_config/tool/config\n' >"$REPO/test/b.bats"
+    run slow --list dot_config/other/config
+    assert_success
+    assert_output ''
+    run slow --list dot_config/tool/private_config.tmpl
+    assert_success
+    assert_output 'test/b.bats'
+}
+
 @test "lib は、それを読むスクリプトの .bats を選ぶ" {
     run slow --list lib/shared.bash
     assert_success

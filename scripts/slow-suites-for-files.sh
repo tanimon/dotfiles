@@ -38,7 +38,8 @@ suites=$(jq -r '.recipes[] | select([.attributes[]? | objects | .group?] | index
 [[ -n $suites ]] || die "slow の印を持つレシピが無い"
 
 # .bats の本文で探す名前。配置先の綴り(executable_ や .tmpl の無い名前)で書かれるので、source の印を外す。
-# .md は同じ名前(SKILL.md・CLAUDE.md)が多いので親ディレクトリまで、helpers は拡張子の無い load の綴りで見る
+# .md は同じ名前(SKILL.md・CLAUDE.md)が多いので親ディレクトリまで、helpers は拡張子の無い load の綴りで見る。
+# 拡張子の無い設定ファイル(ghostty/config)は、名前がただの単語で無関係な .bats にも出るので、親ディレクトリまで見る
 search_name() {
     local file=$1 name=${1##*/} parent
     parent=${file%/*}
@@ -53,6 +54,13 @@ search_name() {
     esac
     name=${name%.tmpl}
     name=${name#private_}
+    case $file:$name in
+    *:*.* | *:executable_* | *:dot_*) ;;
+    */*:*)
+        parent=${parent#private_}
+        printf '%s/%s\n' "${parent#dot_}" "$name" && return
+        ;;
+    esac
     name=${name#executable_}
     printf '%s\n' "${name#dot_}"
 }
