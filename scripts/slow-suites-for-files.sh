@@ -57,6 +57,14 @@ search_name() {
     printf '%s\n' "${name#dot_}"
 }
 
+# prek は消えたファイルと改名前の名前を渡さないので、prek が環境変数で渡す push の範囲から足す。
+# 手で呼んだときと、リモートに共通の履歴が無い初回の push(全ファイルが渡される)では範囲が無い
+if [[ -n ${PRE_COMMIT_FROM_REF:-} && -n ${PRE_COMMIT_TO_REF:-} ]]; then
+    gone=$(git -c core.quotePath=false diff --name-only --no-renames --diff-filter=D \
+        "$PRE_COMMIT_FROM_REF...$PRE_COMMIT_TO_REF" --) || die "push の範囲で消えたファイルを調べられない"
+    while IFS= read -r file; do [[ -z $file ]] || set -- "$@" "$file"; done <<<"$gone"
+fi
+
 names=
 for file in "$@"; do
     names+=$(search_name "$file")$'\n'

@@ -6,6 +6,7 @@ setup() {
     REPO="$BATS_TEST_TMPDIR/repo"
     mkdir -p "$REPO/test" "$REPO/lib"
     git -C "$REPO" init -q
+    unset PRE_COMMIT_FROM_REF PRE_COMMIT_TO_REF
     cat >"$REPO/justfile" <<'EOF'
 [group('slow')]
 suite-a:
@@ -76,6 +77,41 @@ slow() {
     run slow --list lib/der.bash
     assert_success
     assert_output ''
+}
+
+commit() {
+    git -C "$REPO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "$1"
+}
+
+@test "push の範囲で消えたファイルと改名前の名前も、渡されなくても変わったとみなす" {
+    printf 'f() { :; }\n' >"$REPO/lib/shared.bash"
+    git -C "$REPO" add -A
+    commit base
+    git -C "$REPO" mv executable_guard.sh executable_renamed.sh
+    commit rename
+    # prek は、フックに実在するファイルだけを引数で渡し、push の範囲を環境変数で渡す
+    PRE_COMMIT_FROM_REF=HEAD^ PRE_COMMIT_TO_REF=HEAD run slow --list executable_renamed.sh
+    assert_success
+    assert_output 'test/a.bats'
+
+    git -C "$REPO" rm -q lib/shared.bash
+    printf 'source lib/shared.bash\n' >"$REPO/executable_other.sh"
+    git -C "$REPO" add -A
+    commit delete
+    PRE_COMMIT_FROM_REF=HEAD^ PRE_COMMIT_TO_REF=HEAD run slow --list
+    assert_success
+    assert_output 'test/b.bats'
+}
+
+@test "push の範囲を読めなければ、消えたファイルが無いとはせず 2 で終わる" {
+    commit base
+    PRE_COMMIT_FROM_REF=no-such-rev PRE_COMMIT_TO_REF=HEAD run slow --list
+    assert_failure 2
+}
+
+@test "pre-push のフックは、ファイルを消すだけの push でも走る" {
+    run yq '.repos[].hooks[] | select(.id == "slow-suites") | .always_run' "$BATS_TEST_DIRNAME/../.pre-commit-config.yaml"
+    assert_output 'true'
 }
 
 @test "対象が無ければ何も走らせず、対象があればその .bats だけを走らせる" {
