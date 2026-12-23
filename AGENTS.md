@@ -64,7 +64,7 @@ just lint-fast                 # 手元の既定。全件は `just lint`
 chezmoi apply --dry-run --source "$(pwd)"   # この branch が配置するものを見る(素だと main を見る)
 ```
 
-`just --list` enumerates the individual recipes — do not maintain a copy of that list here, it drifts. `lint-fast` skips the `slow` group; pre-push runs the suites the push affects. A recipe goes in the `local-only` group only when CI cannot run it. CI job steps get their tools from `.github/actions/setup-lint`, the only place action pins are written (ADR 0013; tool versions: `mise.toml`, ADR 0023). Green locally does not guarantee green in CI: CI runs on ubuntu, and BSD/GNU differences in `stat` / `sed` / `grep` can turn CI red while local is green. After pushing, check the PR's CI before reporting done.
+`just --list` enumerates the individual recipes — do not maintain a copy of that list here, it drifts. `lint-fast` skips the `slow` group; pre-push runs the suites the push affects. A recipe goes in the `local-only` group only when CI cannot run it. CI job steps get their tools from `.github/actions/setup-lint`, the only place their action pins are written — except `actions/checkout`, which every job must run first to read that local action (ADR 0013; tool versions: `mise.toml`, ADR 0023). Green locally does not guarantee green in CI: CI runs on ubuntu, and BSD/GNU differences in `stat` / `sed` / `grep` can turn CI red while local is green. After pushing, check the PR's CI before reporting done.
 
 For similar past issues, search `docs/solutions/`.
 
@@ -91,7 +91,7 @@ For similar past issues, search `docs/solutions/`.
 ### Template Syntax
 
 - **Template escaping** — To output literal `{{ .chezmoi.homeDir }}` in a `.tmpl` file, use `{{ "{{ .chezmoi.homeDir }}" }}`.
-- **テンプレートの描画に `chezmoi execute-template` を手で組まない** — `scripts/chezmoi-render.bash` の `render_template` を使う。`--init --promptString` は、テンプレートが参照する `.data`(`.ghOrg`・`.profile`)を埋めない。`[data]` の正本は `test/fixtures/chezmoi-<profile>.toml` なので、別に書かない。
+- **テストとスクリプトでのテンプレートの描画に `chezmoi execute-template` を手で組まない** — bash で `scripts/chezmoi-render.bash` を source し、`render_init` の後に `render_template` を使う(zsh では動かない)。`--init --promptString` は、テンプレートが参照する `.data`(`.ghOrg`・`.profile`)を埋めない。`[data]` の正本は `test/fixtures/chezmoi-<profile>.toml` なので、別に書かない。
 - **`scripts/update-brewfile.sh` regenerates the whole Brewfile, drift included** — it runs `brew bundle dump --force`, so its diff is "this machine's current state" and not "the one package you just installed" — on a machine with packages installed outside chezmoi that is a ~100-line diff of unrelated taps/casks/mas apps. To add a single package, hand-add the one `brew "..."` line in alphabetical position, note in the commit that the file is no longer a faithful dump, and reconcile the accumulated drift as its own separate change. Verify with `git diff --stat darwin/Brewfile` that exactly one line was added and none removed.
 
 ### Script Safety
@@ -159,7 +159,7 @@ except unattended runs (`HARNESS_UNATTENDED=1`), so silence elsewhere signals a 
 人の起動に頼らないよう、抽出と選別(採用があれば draft PR まで)は launchd の週次ジョブでも回る(ADR 0012。plist は `private_Library/LaunchAgents/local.dotfiles.harness-weekly.plist.tmpl`、入口は `dot_claude/scripts/executable_harness-weekly.sh`)。入口スクリプトは nono の内側から書けるので、nono はスクリプトの中ではなく plist で掛ける。起動方法・heartbeat・lock・予算は `.claude/rules/harness-weekly.md`。
 ループの PR は Guarded Path(Evaluator と改善ループ自身)を変えられない(ADR 0011)。
 
-**Harness sync seam (`harness/`)** — runtime(Claude Code / Codex / Cursor)を Capability Probe で検証し、このリポジトリの指示文(Content Module)を Target へ同期する repo-only ツール。使い方は `bash harness/bin/harness.sh --help`、同期の範囲を指示文に限る理由は ADR 0005。manifest は 2 つある: `harness/project.json` がこのリポジトリの 3 Target を持ち、`harness/manifest.json` はグローバル用で **runtime 宣言のみ、`targets` は空のまま**にする(グローバル指示は chezmoi テンプレートが合成する)。
+**Harness sync seam (`harness/`)** — runtime(Claude Code / Codex / Cursor / APM)を Capability Probe で検証し、このリポジトリの指示文(Content Module)を Target へ同期する repo-only ツール。使い方は `bash harness/bin/harness.sh --help`、同期の範囲を指示文に限る理由は ADR 0005。manifest は 2 つある: `harness/project.json` がこのリポジトリの 3 Target を持ち、`harness/manifest.json` はグローバル用で **runtime 宣言のみ、`targets` は空のまま**にする(グローバル指示は chezmoi テンプレートが合成する)。
 
 **Generated agent instructions (`CLAUDE.md` / `AGENTS.md` / `.cursor/rules/dotfiles.mdc`)** — この 3 ファイルは**生成物**。Source は `harness/modules/` の Content Module 群で、`harness/project.json` がどの Target がどのモジュールを持つかを宣言する。直したら `just harness-sync` で再生成する。分割の原則は **「このリポジトリについての事実」= `harness/modules/project/` / 「あなた(この製品)がここでどう動くか」= `harness/modules/runtime/`**。`dot_claude/` や `~/.claude/` への言及も、リポジトリの中身の説明であるかぎり共有側に置く(Codex がこのリポジトリを編集するのに必要な事実だから)。`AGENTS.md` は Codex が黙って切り捨てる 32 KiB(`project_doc_max_bytes`)に収める。設計: `docs/superpowers/specs/2026-09-12-project-instruction-sync-design.md`
 

@@ -112,7 +112,7 @@ explicit short `"timeout"` on the hook entry.
 
 ## Related
 
-- `CLAUDE.md` → **Notification hook ownership** — the wiring this repo settled on
+- `dot_claude/scripts/CLAUDE.md` → **Notification hook ownership** — the wiring this repo settled on
 - `dot_claude/scripts/executable_notify.sh` — the implementation
 - `docs/superpowers/specs/2026-07-25-notification-hook-redesign-design.md` — design
 - `docs/solutions/integration-issues/claude-code-hook-exit-code-and-stderr-semantics.md`

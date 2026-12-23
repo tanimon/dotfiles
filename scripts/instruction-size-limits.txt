@@ -65,8 +65,8 @@
 * 200 32768
 skill:* 500 15000
 
-AGENTS.md 168 26690
-CLAUDE.md 184 26496
+AGENTS.md 168 26870
+CLAUDE.md 184 26676
 .claude/rules/shell-scripts.md 148 8314
 dot_claude/scripts/CLAUDE.md 100 10079
 .claude/rules/git-push-guard.md 180 20618

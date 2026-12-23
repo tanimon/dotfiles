@@ -366,7 +366,7 @@ repo_check() {
     assert_success
 }
 
-@test "AGENTS.md は Codex が切り捨てる 32 KiB に丸ごと収まる" {
+@test "AGENTS.md は全セクションを持ち、Codex が切り捨てる 32 KiB に丸ごと収まる" {
     # codex は project_doc_max_bytes(既定 32768 バイト)を超えた AGENTS.md の末尾を、警告なしに切り捨てる。
     # サイズの上限(scripts/instruction-size-limits.txt)は個別の行で上げられるので、切り捨ての境界はここで別に固定する
     local bytes
@@ -374,6 +374,12 @@ repo_check() {
     [ "$bytes" -gt 0 ] || fail "AGENTS.md が空"
     [ "$bytes" -le 32768 ] ||
         fail "AGENTS.md が ${bytes} バイトで、Codex が 32768 バイトより後ろを黙って切り捨てる。共有モジュールの散文を圧縮するか、path-scoped rule か docs/ に移す"
+    # Target の modules からモジュールを外しても上限には収まるので、共有のセクションが全部あることも見る
+    local marker
+    for marker in 'Claude Code slash commands do not exist here' '## What This Is' '## Common Commands' '## Architecture' \
+        '### Key Patterns' '## Verification' '## Known Pitfalls' '## Agent docs'; do
+        grep -qF -- "$marker" "$REPO/AGENTS.md" || fail "AGENTS.md に \"$marker\" が無い(harness/project.json の modules から外れていないか)"
+    done
 }
 
 @test "AGENTS.md と CLAUDE.md の両方に共有モジュールが入っている" {

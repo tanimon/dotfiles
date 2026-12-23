@@ -17,7 +17,7 @@
 ### Template Syntax
 
 - **Template escaping** — To output literal `{{ .chezmoi.homeDir }}` in a `.tmpl` file, use `{{ "{{ .chezmoi.homeDir }}" }}`.
-- **テンプレートの描画に `chezmoi execute-template` を手で組まない** — `scripts/chezmoi-render.bash` の `render_template` を使う。`--init --promptString` は、テンプレートが参照する `.data`(`.ghOrg`・`.profile`)を埋めない。`[data]` の正本は `test/fixtures/chezmoi-<profile>.toml` なので、別に書かない。
+- **テストとスクリプトでのテンプレートの描画に `chezmoi execute-template` を手で組まない** — bash で `scripts/chezmoi-render.bash` を source し、`render_init` の後に `render_template` を使う(zsh では動かない)。`--init --promptString` は、テンプレートが参照する `.data`(`.ghOrg`・`.profile`)を埋めない。`[data]` の正本は `test/fixtures/chezmoi-<profile>.toml` なので、別に書かない。
 - **`scripts/update-brewfile.sh` regenerates the whole Brewfile, drift included** — it runs `brew bundle dump --force`, so its diff is "this machine's current state" and not "the one package you just installed" — on a machine with packages installed outside chezmoi that is a ~100-line diff of unrelated taps/casks/mas apps. To add a single package, hand-add the one `brew "..."` line in alphabetical position, note in the commit that the file is no longer a faithful dump, and reconcile the accumulated drift as its own separate change. Verify with `git diff --stat darwin/Brewfile` that exactly one line was added and none removed.
 
 ### Script Safety

@@ -53,6 +53,8 @@ Claude Code が `AGENTS.md` を読まないことは実測で確認した(後述
 
 ### `AGENTS.md` だけ Runtime Extension が先頭にある理由
 
+> **注記(2026-12-23)**: この節の前提は変わった。検査と正本が既に持つ散文を共有モジュールから消し、`AGENTS.md` は 32 KiB に丸ごと収まる。切り捨ての位置をモジュールの並びで決める方式と、それを見る bats・Runtime Extension の警告は廃止し、`test/harness-instructions.bats` は全体のサイズと全セクションの存在を見る。以下は当時の設計の記録。
+
 **Codex は `project_doc_max_bytes`(既定 32 KiB)で `AGENTS.md` を黙って切り捨てる。** 生成後の `AGENTS.md` は約 43 KB なので、Claude 側と同じく Runtime Extension を末尾に置くと、製品固有の注意書きがまるごと Codex に届かない。
 
 `codex debug prompt-input`(codex 0.147.0、2026-09-12)で実測した経緯:

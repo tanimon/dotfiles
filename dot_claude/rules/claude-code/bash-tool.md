@@ -13,6 +13,7 @@ Claude Code 専用のルール。どのリポジトリでも成立する。
   `$arr` は先頭の要素だけになる(全要素は `"${arr[@]}"`)。`== not found`・`bad substitution`・`no matches found`・
   `command not found: git -c …` が出たら、最新の `~/.claude/shell-snapshots/*.sh` に
   `noequals` `ksharrays` `nonomatch` `shwordsplit` が写っているかを確かめる。
+  ユーザーの zsh でも同じ意味になるよう、`$VAR` の直後に `:` が続くときは `${VAR}` で閉じる。
 - **空になりうる glob のループには、コマンドの先頭に `setopt nullglob;` を置く。** `no_nomatch` の下では一致しない
   `for f in dir/*.md` が bash と同じくパターンの文字列のまま 1 回回る。glob 修飾子 `(N)` はこのシェルが
   `nobareglobqual` で動くため効かない(実測)。

@@ -5,7 +5,7 @@ just lint-fast                 # 手元の既定。全件は `just lint`
 chezmoi apply --dry-run --source "$(pwd)"   # この branch が配置するものを見る(素だと main を見る)
 ```
 
-`just --list` enumerates the individual recipes — do not maintain a copy of that list here, it drifts. `lint-fast` skips the `slow` group; pre-push runs the suites the push affects. A recipe goes in the `local-only` group only when CI cannot run it. CI job steps get their tools from `.github/actions/setup-lint`, the only place action pins are written (ADR 0013; tool versions: `mise.toml`, ADR 0023). Green locally does not guarantee green in CI: CI runs on ubuntu, and BSD/GNU differences in `stat` / `sed` / `grep` can turn CI red while local is green. After pushing, check the PR's CI before reporting done.
+`just --list` enumerates the individual recipes — do not maintain a copy of that list here, it drifts. `lint-fast` skips the `slow` group; pre-push runs the suites the push affects. A recipe goes in the `local-only` group only when CI cannot run it. CI job steps get their tools from `.github/actions/setup-lint`, the only place their action pins are written — except `actions/checkout`, which every job must run first to read that local action (ADR 0013; tool versions: `mise.toml`, ADR 0023). Green locally does not guarantee green in CI: CI runs on ubuntu, and BSD/GNU differences in `stat` / `sed` / `grep` can turn CI red while local is green. After pushing, check the PR's CI before reporting done.
 
 For similar past issues, search `docs/solutions/`.
 
