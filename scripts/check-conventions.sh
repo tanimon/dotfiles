@@ -55,7 +55,12 @@ report_file() {
 # NUL 区切りで読むのは、非 ASCII や空白や改行を含むパスを、git の引用(core.quotePath)を通さずに読むため
 git ls-files -z --cached --others --exclude-standard --deduplicate >"$WORK/files" || die "git ls-files に失敗した"
 files=()
+top_level_names=
 while IFS= read -r -d '' f; do
+    # chezmoi は symlink も配置するので、ルートの名前は symlink を除く前に集める
+    if [[ -e $f || -L $f ]]; then
+        case $'\n'"$top_level_names" in *$'\n'"${f%%/*}"$'\n'*) ;; *) top_level_names+=${f%%/*}$'\n' ;; esac
+    fi
     [[ -f $f && ! -L $f ]] || continue
     [[ -r $f ]] || die "読めないファイルがある: $f"
     files+=("$f")
@@ -96,16 +101,14 @@ claude_text_files=()
 lib_files=()
 bats_files=()
 remove_files=()
-modify_templates=()
-top_level_names=
+modify_files=()
 run_candidates=0
 for f in "${files[@]+"${files[@]}"}"; do
     base=${f##*/}
     case $base in run_*) run_candidates=1 ;; esac
     case $base in *.bats) bats_files+=("$f") ;; esac
     case $base in .chezmoiremove | .chezmoiremove.tmpl) remove_files+=("$f") ;; esac
-    case $base in modify_*.tmpl) modify_templates+=("$f") ;; esac
-    case $'\n'"$top_level_names" in *$'\n'"${f%%/*}"$'\n'*) ;; *) top_level_names+=${f%%/*}$'\n' ;; esac
+    case $base in modify_*) modify_files+=("$f") ;; esac
     case $f in
     .github/workflows/*/*) ;;
     .github/workflows/*.yml | .github/workflows/*.yaml)
@@ -350,17 +353,19 @@ check_bats_locale() {
     done <justfile
 }
 
-# path/** の行は、ディレクトリの中に残った Unix socket を chezmoi が扱えず、apply 全体を
-# `unsupported file type socket` の exit 1 で落とす。ディレクトリ名だけの行は中身ごと消し、socket があっても落ちない
-CHEZMOIREMOVE_GLOB_RE='^[[:space:]]*[^#[:space:]].*/[*][*][[:space:]]*$'
+# 末尾が /*・/**・/**/* の行は中身を 1 つずつ対象にするので、chezmoi が扱えない種類のファイル(Unix socket や fifo)が
+# 残っていると、status か apply の全体が `unsupported file type` の exit 1 で落ちる(どちらが落ちるかは glob の形と
+# ファイルの深さで変わる)。ディレクトリ名だけの行は中身ごと消し、どちらも落ちない
+CHEZMOIREMOVE_GLOB_RE='^[[:space:]]*[^#[:space:]].*/[*][*]?[[:space:]]*$'
 check_chezmoiremove_glob() {
     local f line n
     for f in "${remove_files[@]+"${remove_files[@]}"}"; do
         n=0
         while IFS= read -r line || [[ -n $line ]]; do
             n=$((n + 1))
-            [[ $line =~ $CHEZMOIREMOVE_GLOB_RE ]] || continue
-            report "$f:$n: [chezmoiremove-glob] path/** は中に socket が残っていると chezmoi apply を落とす — ディレクトリ名だけの行にする"
+            # chezmoi は行末のコメントを外してから読む
+            [[ ${line%%[[:space:]]#*} =~ $CHEZMOIREMOVE_GLOB_RE ]] || continue
+            report "$f:$n: [chezmoiremove-glob] 末尾の /* や /** は、中に socket が残っていると chezmoi の status か apply を落とす — ディレクトリ名だけの行にする"
         done <"$f"
     done
 }
@@ -401,16 +406,18 @@ check_repo_only_ignored() {
     done <"$WORK/top-managed"
 }
 
-# modify_ テンプレートの OS の分岐は、当たらない OS で stdout を空にし、chezmoi が配置先を消す
+# modify_ のテンプレート(.tmpl と、chezmoi:modify-template の行を持つファイル)の OS の分岐は、当たらない OS で stdout を空にしやすく、空なら chezmoi が配置先を消す。
+# else で両方の OS を埋めた分岐は安全だが、行の正規表現では見分けられないので一律に止める。値の切り替えはシェルの側で書ける。
+# シェルの `uname` による早期 exit も同じ消え方をするが、ここでは見ない
 MODIFY_OS_GUARD_RE='[{][{]-?[[:space:]]*(else[[:space:]]+)?if[[:space:]][^}]*[.]chezmoi[.]os([^A-Za-z]|$)'
 check_modify_os_guard() {
     local f line n
-    for f in "${modify_templates[@]+"${modify_templates[@]}"}"; do
+    for f in "${modify_files[@]+"${modify_files[@]}"}"; do
         n=0
         while IFS= read -r line || [[ -n $line ]]; do
             n=$((n + 1))
             [[ $line =~ $MODIFY_OS_GUARD_RE ]] || continue
-            report "$f:$n: [modify-os-guard] OS の分岐は、当たらない OS で出力を空にして配置先を消す — 分岐を外し、対象外の OS は .chezmoiignore で外す"
+            report "$f:$n: [modify-os-guard] OS の分岐は、当たらない OS で出力が空になると配置先を消す — 分岐を外し、対象外の OS は .chezmoiignore で外す(値の切り替えは command -v などシェルの側で書く)"
         done <"$f"
     done
 }

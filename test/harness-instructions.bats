@@ -418,6 +418,10 @@ repo_check() {
 }
 
 @test "Cursor の rule は共有モジュールを重複して持たない" {
+    # Cursor は AGENTS.md も読むので、共有モジュール(modules/project/)を足すと同じ内容が 2 回入る
+    run jq -r '.targets[] | select(.runtime == "cursor") | .modules[] | select(contains("modules/project/"))' "$REPO/harness/project.json"
+    assert_success
+    assert_output ''
     run grep -q '## Common Commands' "$REPO/.cursor/rules/dotfiles.mdc"
     assert_failure
 }
