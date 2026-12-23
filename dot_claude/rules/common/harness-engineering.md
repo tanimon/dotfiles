@@ -7,7 +7,7 @@ trigger: "Agent made a repeatable mistake without creating a preventive rule"
 
 ## Core Principle
 
-CLAUDE.md とルールは**エージェントの振る舞いのバグトラッカー**として扱う。繰り返してはいけない失敗を見つけたら記録する。今作業中のリポに閉じた学びなら理由を添えてその修正と同じ PR に載せる。セッション横断の学びや別リポ向けの学びは `/harness-reflect` で queue に入れ、`/harness-review` が選別する。このリポジトリへの反映は review の PR で行い、別リポ向けは handoff としてそのリポに引き渡す(下の「Feedback Loop Hierarchy」)。どちらの経路でも人間の PR レビューを通す。
+CLAUDE.md とルールは**エージェントの振る舞いのバグトラッカー**として扱う。繰り返してはいけない失敗を見つけたら記録する。今作業中のリポに閉じた学びなら理由を添えてその修正と同じ PR に載せる。セッション横断の学びや別リポ向けの学びは `/harness-reflect` で queue に入れ、`/harness-review` が選別する。このリポジトリへの反映は review の PR で行い、別リポ向けは handoff としてそのリポに引き渡す。どちらの経路でも人間の PR レビューを通す。
 
 ## Failure-to-Rule Pipeline
 
@@ -36,33 +36,6 @@ Bad rules:
 - Test rules by observing agent behavior — if a rule isn't changing behavior, rewrite or remove it
 - Keep CLAUDE.md focused on project-specific pitfalls, not general coding advice
 - Use `~/.claude/rules/` for cross-project patterns, `.claude/rules/` for project-specific ones
-
-## Feedback Loop Hierarchy
-
-1. **Hooks** (automatic, immediate): secret detection on `Write`, and the `PreToolUse` guards on `Bash` (git push / curl localhost / issue-linkage の issue・PR 作成) — fire per tool use
-2. **Harness loop** (semi-automatic): SessionEnd hook records substantial sessions;
-   `/harness-reflect` extracts learnings into `~/.claude/harness/queue.md`;
-   `/harness-review` (7-day cadence, nudged by the SessionStart briefing) triages the
-   queue into a single human-reviewed PR. Every harness change goes through PR review —
-   there is no auto-apply tier.
-3. **Rules** (contextual, persistent): Claude Code では `paths` frontmatter の無いルールはセッション開始時に、
-   有るルールは該当するファイルを扱うときに読み込まれる
-4. **CLAUDE.md** (project-scoped): Project architecture, commands, pitfalls
-5. **docs/solutions/** (historical): Past problems and their resolutions
-
-## Operating the Harness Loop
-
-- The SessionStart briefing prints one status block every session, except unattended
-  runs (`HARNESS_UNATTENDED=1`, set by whatever launches them). Silence across other
-  sessions means the briefing hook itself is dead — investigate immediately.
-- A warning that stays for weeks is itself a harness bug: queue it.
-- Diagnostics: `bash ~/.claude/scripts/harness-doctor.sh`.
-- All monitoring is deterministic shell. LLM judgment runs inside /harness-reflect
-  and /harness-review — interactively, or unattended in the weekly launchd job —
-  and, outside those skills, in the weekly job's failure classifier
-  (`harness-classify-failures.sh`) and Eval Case runs. The unattended runs report
-  their own failures (missing heartbeat, GitHub Issue) instead of relying on a
-  human watching the session.
 
 ## Anti-Patterns
 

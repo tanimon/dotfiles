@@ -59,15 +59,14 @@
 #   行数は縛らない(連結した rules で 200 行を超えるのは想定どおり)。
 # - ~/.claude/CLAUDE.md(dot_claude/CLAUDE.md.tmpl): 起動時に読み込まれる 1 ファイルなので既定値と同じ値。
 #
-# リポジトリのルートの AGENTS.md(生成物。~/.codex/AGENTS.md とは別物)の 32 KiB 超えは意図した
-# 設計で、Codex の切り捨てが 1 モジュールの内側で起きる並びを test/harness-instructions.bats が
-# 守っている。ここでは増加を止めるためだけに登録する。
+# リポジトリのルートの AGENTS.md(生成物。~/.codex/AGENTS.md とは別物)も Codex が切り捨てるので、上限を上げるときも
+# 32768 バイトを超えさせない(test/harness-instructions.bats が落とす)。
 
 * 200 32768
 skill:* 500 15000
 
-AGENTS.md 196 39957
-CLAUDE.md 211 38334
+AGENTS.md 168 26690
+CLAUDE.md 184 26496
 .claude/rules/shell-scripts.md 148 8314
 dot_claude/scripts/CLAUDE.md 100 10079
 .claude/rules/git-push-guard.md 180 20618
