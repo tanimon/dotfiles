@@ -137,10 +137,10 @@ assert_guard_wired() {
     done
 }
 
-# inline_hook_violations FILE: 自前の hook のうち、スクリプトを呼ぶだけの 2 つの形に当たらない command を出す
+# inline_hook_violations FILE: 自前の hook のうち、スクリプトを呼ぶだけの 2 つの形(素の語の引数は可)に当たらない command を出す
 inline_hook_violations() {
-    jq -r '.hooks[][].hooks[].command | select(test("orca/agent-hooks") | not)
-        | select(test("^\"\\$HOME/\\.claude/scripts/[a-z-]+\\.sh\"$") | not)
+    jq -r '.hooks[][].hooks[].command // empty | select(test("orca/agent-hooks") | not)
+        | select(test("^\"\\$HOME/\\.claude/scripts/[a-z-]+\\.sh\"( [A-Za-z0-9_-]+)*$") | not)
         | select(test("^bash -c '\''mkdir -p \"\\$HOME/\\.claude/logs\" && \"\\$HOME/\\.claude/scripts/[a-z-]+\\.sh\" 2>>\"\\$HOME/\\.claude/logs/[a-z-]+\\.log\" \\|\\| true'\''$") | not)' "$1"
 }
 
@@ -153,6 +153,11 @@ inline_hook_violations() {
     jq '.hooks.PostToolUse += [{hooks: [{type: "command", command: "bash -c '\''jq -r .x | grep -q y'\''"}]}]' "$SETTINGS" >"$BATS_TEST_TMPDIR/bad.json"
     run inline_hook_violations "$BATS_TEST_TMPDIR/bad.json"
     assert_output "bash -c 'jq -r .x | grep -q y'"
+    # 引数つきの呼び出しと、command を持たない種類の hook は通す
+    jq '.hooks.Stop += [{hooks: [{type: "command", command: "\"$HOME/.claude/scripts/notify.sh\" stop"}, {type: "prompt", prompt: "done?"}]}]' "$SETTINGS" >"$BATS_TEST_TMPDIR/good.json"
+    run inline_hook_violations "$BATS_TEST_TMPDIR/good.json"
+    assert_success
+    assert_output ''
 }
 
 # create-issue.sh は作成先が個人 owner の範囲内かを自分で検査するので、確認なしで実行できる(ADR 0024)。
