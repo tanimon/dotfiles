@@ -5,7 +5,7 @@
 # `run:` はどの linter も見ていない。`if: failure()` でしか走らない action は、壊れていても
 # 普段の CI で実行されないので気づけない。
 #
-# 各 step の `run:` を YAML パーサで取り出し、`bash -n` と(入っていれば)shellcheck にかける。
+# 各 step の `run:` を YAML パーサで取り出し、`bash -n` と shellcheck にかける。
 # YAML を行単位で読まずパーサを通すのは、インデントがずれた行が `run:` の外に落ちる
 # という、まさに検出したい壊れ方を見るため。
 #
@@ -31,10 +31,9 @@ if ! command -v ruby >/dev/null 2>&1; then
     exit 1
 fi
 
-have_shellcheck=1
 if ! command -v shellcheck >/dev/null 2>&1; then
-    have_shellcheck=0
-    echo "WARNING: shellcheck not found, running bash -n only"
+    echo "ERROR: shellcheck が PATH に無いので検査できない。リポジトリのルートで mise install を実行する" >&2
+    exit 1
 fi
 
 workdir=$(mktemp -d)
@@ -108,7 +107,7 @@ for action in "$@"; do
             status=1
             continue
         fi
-        if [ "$have_shellcheck" -eq 1 ] && ! shellcheck -s bash -e "$shellcheck_excludes" "$dir/$script"; then
+        if ! shellcheck -s bash -e "$shellcheck_excludes" "$dir/$script"; then
             echo "FAIL $label: shellcheck" >&2
             status=1
             continue

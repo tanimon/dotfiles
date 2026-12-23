@@ -252,6 +252,157 @@ uncovered() {
     bash "$SCRIPT" --uncovered "$@"
 }
 
+# リポジトリのシェルスクリプト(*.sh・*.bash・*.sh.tmpl・sh か bash の shebang があるファイル)と .bats。
+# git に聞くのは、.gitignore 済みの場所にある worktree の写しや node_modules を数えないため
+shell_sources() { # <リポジトリ>
+    local file first
+    while IFS= read -r file; do
+        [[ -f $1/$file ]] || continue
+        case $file in *.sh | *.bash | *.sh.tmpl | *.bats) printf '%s\n' "$file" && continue ;; esac
+        first=
+        IFS= read -r first 2>/dev/null <"$1/$file" || true
+        if [[ $first =~ ^#!.*[/\ ](ba)?sh([[:space:]]|$) ]]; then printf '%s\n' "$file"; fi
+    done < <(git -C "$1" -c core.quotePath=false ls-files --cached --others --exclude-standard --deduplicate) 2>/dev/null
+}
+
+# 本文でそのスクリプトを指す綴り。配置先の名前(executable_ や .tmpl の無い名前)で、helper は load の綴りで書かれる
+reference_name() { # <使う側> <スクリプト>
+    local name=${2##*/}
+    case $1:$2 in *.bats:test/helpers/*) printf 'helpers/%s\n' "${name%.*}" && return ;; esac
+    name=${name%.tmpl}
+    name=${name#private_}
+    name=${name#executable_}
+    printf '%s\n' "${name#dot_}"
+}
+
+# スクリプトの名前を変数で組み立てる綴り("$dir/$lib.bash")と、スクリプトを glob で集める for・配列・source
+DYNAMIC_NAME_RE='([$][A-Za-z_][A-Za-z0-9_]*|[}])[^/;&|()[:space:]]*[.](ba)?sh([^A-Za-z0-9_]|$)'
+GLOB_NAME_RE='([[:space:]]in[[:space:]]|=[(]|(^|[[:space:];])(source|[.])[[:space:]]).*[*?][^/;&|()[:space:]]*[.](ba)?sh([^A-Za-z0-9_]|$)'
+
+# Guarded Path のシェルスクリプトが使うスクリプトと、それぞれのテスト、守られた .bats が load する helper のうち、
+# <一覧のファイル> に覆われないものを `<使う側> -> <足し忘れ>` で出す。守られたスクリプトの依存が一覧の外にあると、
+# ループの PR がその依存を書き換えて守られた側の振る舞いを変えられる。依存は手で並べず、コメントを除いた本文に出る
+# 名前から導く。名前を本文から読めない依存は、見逃さないよう、それ自体を足し忘れとして出す。
+# .bats がほかに触れるスクリプトは求めない(テストの対象はループが改善してよいものを含む)。
+# テストは test/<名前>.bats があれば求める
+unguarded_dependencies() { # <リポジトリ> <一覧のファイル>
+    local root=$1 list=$2 script other name body line guarded=() scripts=() found=() missing
+    while IFS= read -r script; do scripts+=("$script"); done < <(shell_sources "$root")
+    [[ ${#scripts[@]} -gt 0 ]] || { echo 'スクリプトが 1 本も見つからない'; return 1; }
+    missing=$(uncovered "$list" "${scripts[@]}") || [[ $? -eq 1 ]] || return 2
+    for script in "${scripts[@]}"; do
+        [[ $'\n'$missing$'\n' == *$'\n'"$script"$'\n'* ]] || guarded+=("$script")
+    done
+    [[ " ${guarded[*]} " =~ [.](ba)?sh([.]tmpl)?\  ]] || { echo '一覧に覆われたスクリプトが 1 本も無い'; return 1; }
+    for script in "${guarded[@]}"; do
+        body=$'\n'$(grep -vE '^[[:space:]]*#' "$root/$script")$'\n'
+        if [[ $script != *.bats ]]; then
+            name=$(reference_name "$script" "$script")
+            other="test/${name%.*}.bats"
+            if [[ -f $root/$other && $'\n'$missing$'\n' == *$'\n'"$other"$'\n'* ]]; then found+=("$script -> $other"); fi
+            while IFS= read -r line; do
+                [[ -z $line ]] || found+=("$script -> 名前を本文から読めないスクリプト: ${line#"${line%%[![:space:]]*}"}")
+            done < <(grep -E -e "$DYNAMIC_NAME_RE" -e "$GLOB_NAME_RE" <<<"$body")
+        fi
+        [[ -n $missing ]] || continue
+        while IFS= read -r other; do
+            case $script:$other in *:*.bats) continue ;; *.bats:test/helpers/*) ;; *.bats:*) continue ;; esac
+            name=$(reference_name "$script" "$other")
+            # リポジトリの中のパスで呼ぶスクリプトは、source の名前(executable_ 付き)で書かれる
+            case $body in
+            *[!A-Za-z0-9_.-]"$name"[!A-Za-z0-9_-]* | *[!A-Za-z0-9_.-]"${other##*/}"[!A-Za-z0-9_-]*) found+=("$script -> $other") ;;
+            esac
+        done <<<"$missing"
+    done
+    [[ ${#found[@]} -eq 0 ]] || { printf '%s\n' "${found[@]}"; return 1; }
+}
+
+@test "Guarded Path のスクリプトが使うスクリプトとそのテストは、すべて Guarded Path に載っている" {
+    local root="$BATS_TEST_DIRNAME/.."
+    run unguarded_dependencies "$root" "$root/scripts/guarded-paths.txt"
+    assert_success
+    assert_output ''
+}
+
+@test "一覧から lib・描画の依存・テストの行が抜けていれば、使う側と一緒に見つける" {
+    local root="$BATS_TEST_DIRNAME/.."
+    grep -vxF -e 'dot_claude/scripts/lib/harness-pr-body.bash' -e 'scripts/chezmoi-source-snapshot.sh' \
+        -e 'test/harness-health.bats' "$root/scripts/guarded-paths.txt" >"$BATS_TEST_TMPDIR/list.txt"
+    run unguarded_dependencies "$root" "$BATS_TEST_TMPDIR/list.txt"
+    assert_failure 1
+    assert_line 'dot_claude/scripts/lib/harness-loop-pr.bash -> dot_claude/scripts/lib/harness-pr-body.bash'
+    assert_line 'scripts/chezmoi-render.bash -> scripts/chezmoi-source-snapshot.sh'
+    assert_line 'dot_claude/scripts/lib/harness-health.bash -> test/harness-health.bats'
+}
+
+@test "守られたスクリプトが新しい lib を source すると、一覧に足すまで落ちる。コメントでの言及は数えない" {
+    put evaluator/run.sh $'# lib/mentioned.bash は使わない\nsource "$(dirname "$0")/../lib/new.bash"'
+    put lib/new.bash 'f() { :; }'
+    put lib/mentioned.bash 'g() { :; }'
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_failure 1
+    assert_output 'evaluator/run.sh -> lib/new.bash'
+}
+
+@test "守られた .bats が load する helper も、一覧に足すまで落ちる" {
+    put scripts/guarded-paths.txt $'scripts/guarded-paths.txt\nevaluator/\ntest/detector.bats'
+    put test/detector.bats $'setup() {\n    load \'helpers/fake\'\n}\n# load \'helpers/mentioned\''
+    put test/helpers/fake.bash 'f() { :; }'
+    put test/helpers/mentioned.bash 'g() { :; }'
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_failure 1
+    assert_output 'test/detector.bats -> test/helpers/fake.bash'
+}
+
+@test "変数に入れた名前・拡張子の無いスクリプト・.sh.tmpl への依存も見つける" {
+    put lib/new.bash 'f() { :; }'
+    put bin/executable_tool $'#!/usr/bin/env bash\necho tool'
+    put bin/executable_by-path $'#!/usr/bin/env bash\necho by-path'
+    put bin/data $'tool\nnew'
+    put lib/render.sh.tmpl 'echo {{ .x }}'
+    put evaluator/run.sh $'LIB=new.bash\nsource "$D/$LIB"\nlibs=(render.sh)\n"$BIN/tool" --flag\nbash bin/executable_by-path\ncat "$BIN/data"'
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_failure 1
+    assert_line 'evaluator/run.sh -> lib/new.bash'
+    assert_line 'evaluator/run.sh -> lib/render.sh.tmpl'
+    assert_line 'evaluator/run.sh -> bin/executable_tool'
+    assert_line 'evaluator/run.sh -> bin/executable_by-path'
+    assert_equal "${#lines[@]}" 4
+}
+
+@test "依存の名前を変数や glob で組み立てていて本文から読めなければ落ちる" {
+    local body
+    put lib/new.bash 'f() { :; }'
+    for body in 'for l in new; do source "$D/$l.bash"; done' 'for f in "$D"/*.bash; do source "$f"; done' \
+        'libs=("$D"/lib-*.bash)' 'LIB="$D/${name}.bash"'; do
+        put evaluator/run.sh "$body"
+        run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+        assert_failure 1
+        assert_output "evaluator/run.sh -> 名前を本文から読めないスクリプト: $body"
+    done
+    put evaluator/run.sh $'cp "${D}/data.txt" "$out"\n# source "$D/$l.bash"'
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_success
+}
+
+@test ".gitignore 済みの場所にある worktree の写しは、依存として数えない" {
+    put .gitignore '.claude/worktrees/'
+    put evaluator/lib.bash 'f() { :; }'
+    put evaluator/run.sh 'source "$D/lib.bash"'
+    mkdir -p "$REPO/.claude/worktrees/w/evaluator"
+    cp "$REPO/evaluator/lib.bash" "$REPO/evaluator/run.sh" "$REPO/.claude/worktrees/w/evaluator/"
+    run unguarded_dependencies "$REPO" "$REPO/scripts/guarded-paths.txt"
+    assert_success
+    assert_output ''
+}
+
+@test "依存の検査は、覆われたスクリプトが 1 本も無ければ空振りとして落ちる" {
+    printf 'rules/fixed.md\n' >"$BATS_TEST_TMPDIR/list.txt"
+    run unguarded_dependencies "$REPO" "$BATS_TEST_TMPDIR/list.txt"
+    assert_failure 1
+    assert_output '一覧に覆われたスクリプトが 1 本も無い'
+}
+
 write_list() {
     LIST="$BATS_TEST_TMPDIR/list.txt"
     printf '%s\n' '# コメント行' '' 'rules/fixed.md' 'evaluator/' '+ledger/' >"$LIST"

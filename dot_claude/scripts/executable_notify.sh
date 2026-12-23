@@ -152,7 +152,7 @@ cwd=$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)
 is_permission_wait() {
     case "$notification_type" in
     *permission_prompt*) return 0 ;;
-    "") printf '%s' "$message" | grep -qiE 'permission|approv|許可' ;;
+    "") grep -qiE 'permission|approv|許可' <<<"$message" ;;
     *) return 1 ;;
     esac
 }

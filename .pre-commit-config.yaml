@@ -15,14 +15,14 @@ repos:
         # ディスク上のファイルを追跡させる。harness/lib/*.bash のように複数ファイルが
         # source し合う構成では、一部だけを変更する commit で他方が staged
         # されないと SC1091(info)が誤って出るため。
-        entry: bash -c 'if command -v shellcheck &>/dev/null; then shellcheck -x "$@"; else echo "shellcheck not found, skipping"; fi' --
+        entry: shellcheck -x
         language: system
         files: '(\.sh$|\.bash$|\.chezmoiscripts/|executable_)'
         exclude: '(\.tmpl$|\.mts$|\.ts$|\.mjs$)'
         types: [file]
       - id: shfmt
         name: shfmt
-        entry: bash -c 'if command -v shfmt &>/dev/null; then shfmt -d -i 4 "$@"; else echo "shfmt not found, skipping"; fi' --
+        entry: shfmt -d -i 4
         language: system
         files: '(\.sh$|\.bash$|\.chezmoiscripts/|executable_)'
         exclude: '(\.tmpl$|\.mts$|\.ts$|\.mjs$)'
@@ -43,13 +43,13 @@ repos:
         types: [file]
       - id: actionlint
         name: actionlint
-        entry: bash -c 'if command -v actionlint &>/dev/null; then actionlint "$@"; else echo "actionlint not found, skipping"; fi' --
+        entry: actionlint
         language: system
         files: '\.github/workflows/.*\.yml$'
         types: [file]
       - id: zizmor
         name: zizmor
-        entry: bash -c 'if command -v zizmor &>/dev/null; then zizmor "$@"; else echo "zizmor not found, skipping"; fi' --
+        entry: zizmor
         language: system
         files: '\.github/(workflows/.*\.yml|actions/.*/action\.ya?ml)$'
         types: [file]
@@ -65,7 +65,7 @@ repos:
       # pass_filenames: false — `just check-instructions` はレシピ引数を取らない。
       - id: check-instructions
         name: check-instructions
-        entry: bash -c 'if command -v just &>/dev/null; then just check-instructions; else echo "just not found, skipping"; fi' --
+        entry: just check-instructions
         language: system
         # Source(modules / project.json)だけでなく、生成する側(adapter・harness 本体・
         # レシピ)の変更でも発火させる。renderer を変えると Target が古くなるため
@@ -93,7 +93,7 @@ repos:
       #     (check-instructions は manifest.json を読まないので、足しても空振りになる)
       - id: test-harness-instructions
         name: test-harness-instructions
-        entry: bash -c 'if command -v just &>/dev/null; then just test-harness-instructions; else echo "just not found, skipping"; fi' --
+        entry: just test-harness-instructions
         language: system
         files: '^(CLAUDE\.md|AGENTS\.md|\.cursor/rules/.*\.mdc|justfile|test/harness-instructions\.bats|harness/(modules/.*|manifest\.json|project\.json|adapters/.*|bin/.*|lib/.*))$'
         pass_filenames: false
@@ -106,7 +106,7 @@ repos:
       # test/global-instructions.bats の chezmoi managed 検査だけが捕まえる。
       - id: test-global-instructions
         name: test-global-instructions
-        entry: bash -c 'if command -v just &>/dev/null; then just test-global-instructions; else echo "just not found, skipping"; fi' --
+        entry: just test-global-instructions
         language: system
         files: '^(\.chezmoiignore|\.chezmoitemplates/agent-instructions-common|dot_claude/CLAUDE\.md\.tmpl|dot_codex/AGENTS\.md\.tmpl|dot_claude/rules/common/.*|test/global-instructions\.bats|justfile)$'
         pass_filenames: false
@@ -115,7 +115,7 @@ repos:
       # settings.json.tmpl や hook script の改名はここで捕まえる。
       - id: test-settings-hooks
         name: test-settings-hooks
-        entry: bash -c 'if command -v just &>/dev/null; then just test-settings-hooks; else echo "just not found, skipping"; fi' --
+        entry: just test-settings-hooks
         language: system
         files: '^(\.chezmoiignore|\.chezmoitemplates/orca-agent-hook(-post-compact)?|dot_claude/settings\.json\.tmpl|dot_claude/scripts/.*|test/(settings-hooks|harness-hook-wiring)\.bats|justfile)$'
         pass_filenames: false
@@ -146,4 +146,16 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages: [pre-push]
+      # lint-fast は Slow Suite を飛ばすので、その対象を変えた push だけ、該当の .bats を走らせる。
+      # どのファイルがどの .bats の対象かはスクリプトが .bats の本文から導くので、files: で絞らない。
+      # always_run: ファイルを消すか改名するだけの push では、渡すファイルが無くフックごと飛ばされる。
+      # 消えたファイルはスクリプトが push の範囲から調べる
+      # require_serial: ファイルを分けて並列に呼ばれると、同じ .bats が重複して走る
+      - id: slow-suites
+        name: slow-suites
+        entry: bash scripts/slow-suites-for-files.sh
+        language: system
+        always_run: true
+        require_serial: true
         stages: [pre-push]

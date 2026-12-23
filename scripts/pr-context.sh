@@ -59,9 +59,10 @@ section() {
 section "fetch"
 remote="${BASE%%/*}"
 branch="${BASE#*/}"
+remotes=$(git remote)
 if [[ -n ${PR_CONTEXT_SKIP_FETCH+set} ]]; then
     echo "skipped: PR_CONTEXT_SKIP_FETCH is set"
-elif [[ $BASE != */* ]] || ! git remote | grep -qxF "$remote"; then
+elif [[ $BASE != */* ]] || ! grep -qxF -- "$remote" <<<"$remotes"; then
     # Matched against the real remote list, not just against the presence of a
     # slash: a local branch named `feature/foo` splits into a plausible-looking
     # remote/branch pair, and fetching it would fail for a misleading reason.
