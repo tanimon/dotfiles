@@ -138,6 +138,81 @@ EOF
     assert_success
 }
 
+@test "lint-tool-skip: 複数行・&& と ||・[ ] の中・type と hash の綴りでも、道具が無いと成功する形で落ちる" {
+    put justfile <<'EOF'
+multi:
+    #!/usr/bin/env bash
+    command -v x >/dev/null || {
+        echo skipping
+        exit 0
+    }
+    x .
+chain:
+    command -v x >/dev/null && x . || echo skipping
+empty:
+    if [ -z "$(command -v x)" ]; then echo skipping; exit 0; fi
+executable:
+    if [ -x "$(command -v x)" ]; then x .; fi
+double-bracket:
+    [[ -n "$(command -v x)" ]] || exit 0
+type:
+    type x >/dev/null 2>&1 || { echo skipping; exit 0; }
+hash:
+    @hash x || exit 0
+negated:
+    ! command -v x && { echo skipping; exit; }
+or-run base="main" *files:
+    [ -z "$(command -v x)" ] || x {{ files }}
+EOF
+    put .pre-commit-config.yaml <<'EOF'
+# 先頭のコメント
+repos:
+  - repo: local
+    hooks:
+      - id: a
+        entry: bash -c 'command -v x || exit 0; x "$@"' --
+      - id: b
+        entry: bash
+        args: [-c, 'if command -v x; then x .; fi']
+EOF
+    run scan
+    assert_failure 1
+    for line in 3 9 11 13 15 17 19 21 23; do
+        assert_line --partial "justfile:$line: [lint-tool-skip]"
+    done
+    assert_line --partial '.pre-commit-config.yaml:6: [lint-tool-skip]'
+    assert_line --partial '.pre-commit-config.yaml:8: [lint-tool-skip]'
+    assert_line --partial '11 件の規約違反'
+}
+
+@test "lint-tool-skip: 道具が無いと失敗する分岐・代わりの道具・速くするだけの分岐では落ちない" {
+    put justfile <<'EOF'
+fail:
+    if ! command -v x >/dev/null; then echo "x が無い" >&2; exit 1; fi
+fail-else:
+    if command -v x; then x .; else echo "x が無い" >&2; exit 1; fi
+fail-bare:
+    command -v x || exit
+fail-empty:
+    [ -n "$(command -v x)" ] || { echo "x が無い"; false; }
+speed:
+    #!/usr/bin/env bash
+    jobs=
+    if command -v parallel >/dev/null; then jobs="--jobs $(getconf _NPROCESSORS_ONLN)"; fi
+    bats $jobs test
+fallback:
+    if command -v gsed; then gsed -n p f; else sed -n p f; fi
+other:
+    #!/usr/bin/env python3
+    print("if command -v x")
+quoted:
+    echo 'command -v x || exit 0'
+EOF
+    printf 'repos:\n  - hooks:\n      - entry: bash -c "command -v x || exit 1"\n      - entry: "(["\n' | put .pre-commit-config.yaml
+    run scan
+    assert_success
+}
+
 @test "リポジトリの lint のレシピは、道具が PATH に無ければ失敗する" {
     local root="$BATS_TEST_DIRNAME/.." tool bin="$BATS_TEST_TMPDIR/bin"
     # just が justfile を読むのに要るコマンドだけを置いた PATH。lint の道具はどこからも見つからない
