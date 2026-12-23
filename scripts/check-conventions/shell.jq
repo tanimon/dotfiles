@@ -1,7 +1,7 @@
 # check-conventions.sh のシェルの規約を、shfmt -ln bash --to-json の構文木で判定する。
 # 入力: 1 ファイル 1 つの構文木。入力ファイルの名前 <n>.json の n が、$meta の n 番目のファイルを指す。
 # $meta: NUL 区切りの「パス, フラグ」の並び。フラグは空白区切りの語で、lib(source 専用の *.bash)・
-#   strict(実行する bash スクリプト)・claude(dot_claude/ か .claude/ の下)・run(chezmoi が run_ スクリプトとして扱う)。
+#   strict(実行する bash スクリプト)・claude(dot_claude/ か .claude/ の下)・modify(modify_ スクリプト)・run(chezmoi が run_ スクリプトとして扱う)。
 # 出力: 違反 1 件につき `<file>:<line>: [<規約>] <壊れ方> — <代わりに書くもの>` の 1 行。
 #
 # 行ではなく構文木で見るのは、引用符・heredoc・コメント・関数の中・綴りの揺れを、bash が読むとおりに区別するため。
@@ -106,21 +106,32 @@ def apply_set($args; $i):
           | ($a[1:] | split("")) as $letters
           | ([$letters[] | select(. == "o")] | length) as $names
           | (if any($letters[]; . == "u") then .nounset = $on else . end)
+          | (if any($letters[]; . == "e") then .errexit = $on else . end)
           | reduce range(0; $names) as $k (.;
               $args[$i + 1 + $k] as $name
-              | if $name == "nounset" then .nounset = $on elif $name == "pipefail" then .pipefail = $on else . end)
+              | if $name == "nounset" then .nounset = $on elif $name == "errexit" then .errexit = $on elif $name == "pipefail" then .pipefail = $on else . end)
           | apply_set($args; $i + 1 + $names)
       else . end
     end;
 def is_set_stmt: .Cmd.Type == "CallExpr" and (.Cmd | call_name) == "set" and (.Negated | not) and (.Background | not);
-def check_bash_strict_mode($path; $ast):
+def leading_set_options($ast):
     ($ast.Stmts // []) as $stmts
     | ([range(0; $stmts | length) | select($stmts[.] | is_set_stmt | not)] | first // ($stmts | length)) as $n
-    | reduce $stmts[:$n][] as $s ({nounset: false, pipefail: false}; apply_set([$s.Cmd.Args[1:][] | word_value]; 0))
+    | reduce $stmts[:$n][] as $s ({errexit: false, nounset: false, pipefail: false}; apply_set([$s.Cmd.Args[1:][] | word_value]; 0));
+def check_bash_strict_mode($path; $ast):
+    leading_set_options($ast)
     | if .nounset and .pipefail then empty
       else msg($path; 1; "bash-strict-mode"; "先頭の set で set -u と pipefail が有効になっていない — shebang の直後に set -euo pipefail(終了コードに契約があるなら set -uo pipefail)を書く")
       end;
 
+# --- modify-errexit
+# chezmoi は modify_ スクリプトの stdout をそのまま配置先の内容にし、stdout が空なら配置先を消す。途中の失敗で止まらないと、
+# 欠けた出力か空の出力で配置先を上書きする。bash-strict-mode と違い -e は任意ではなく、/bin/sh のスクリプトも対象にする
+def check_modify_errexit($path; $ast):
+    leading_set_options($ast)
+    | if .errexit then empty
+      else msg($path; 1; "modify-errexit"; "modify_ スクリプトの先頭の set で -e が有効になっていない(失敗した出力で配置先を上書きする) — shebang の直後に set -euo pipefail(sh なら set -eu)を書く")
+      end;
 # --- lib-no-set
 # source 専用の lib(*.bash)が set すると、source した側のシェルオプションを書き換える。関数の中や条件付きの set も、
 # 呼ばれた時点で同じことが起きる。set は呼び出し側に従う。set -- は位置パラメータを置くだけなので当てない
@@ -182,6 +193,7 @@ def per_file($meta):
             check_bash4_syntax($path; $nodes),
             check_printf_newline_substitution($path; $nodes),
             (if any($flags[]; . == "strict") then check_bash_strict_mode($path; $ast) else empty end),
+            (if any($flags[]; . == "modify") then check_modify_errexit($path; $ast) else empty end),
             (if any($flags[]; . == "lib") then check_lib_does_not_set($path; $nodes) else empty end),
             (if any($flags[]; . == "claude") then check_claude_file_env($path; $nodes) else empty end)
         ],

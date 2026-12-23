@@ -797,3 +797,64 @@ EOF
     assert_equal "$(grep -c 'executable_fmt.sh:3: \[claude-file-env\]' <<<"$output")" 1
     assert_output --partial '1 件の規約違反'
 }
+
+@test "chezmoiremove-glob: .chezmoiremove の path/** で落ち、ディレクトリ名だけの行とコメントでは落ちない" {
+    printf '# 旧 `.claude/x/**` の撤去\n.claude/skills/old/**\n.claude/skills/old\n' | put .chezmoiremove
+    run scan
+    assert_failure
+    assert_output --partial '.chezmoiremove:2: [chezmoiremove-glob]'
+    assert_output --partial '1 件の規約違反'
+
+    printf '# 旧 `.claude/x/**` の撤去\n.claude/skills/old\n' | put .chezmoiremove
+    run scan
+    assert_success
+}
+
+@test "repo-only-ignored: .chezmoiignore に無い、ホーム直下に . 無しで配置されるファイルとディレクトリで落ちる" {
+    printf 'README.md\ntools/\n*.txt\n' | put .chezmoiignore
+    echo x | put README.md
+    echo x | put notes.txt
+    echo x | put tools/a.md
+    echo x | put dot_vimrc
+    echo x | put private_dot_netrc
+    echo x | put private_Library/LaunchAgents/a.plist
+    run scan
+    assert_success
+
+    echo x | put NOTES.md
+    echo x | put private_extra/a.md
+    run scan
+    assert_failure
+    assert_output --partial 'NOTES.md:1: [repo-only-ignored]'
+    assert_output --partial 'private_extra:1: [repo-only-ignored]'
+    assert_output --partial '2 件の規約違反'
+}
+
+@test "modify-errexit: 先頭の set に -e の無い modify_ スクリプトで落ち、set -euo pipefail と set -o errexit で通る" {
+    printf '#!/usr/bin/env bash\nset -uo pipefail\ncat\n' | put dot_config/modify_a.json
+    printf '#!/bin/sh\ncat\n' | put dot_config/modify_private_b.json
+    run scan
+    assert_failure
+    assert_output --partial 'dot_config/modify_a.json:1: [modify-errexit]'
+    assert_output --partial 'dot_config/modify_private_b.json:1: [modify-errexit]'
+
+    { strict_header && printf 'cat\n'; } | put dot_config/modify_a.json
+    printf '#!/bin/sh\nset -o errexit\ncat\n' | put dot_config/modify_private_b.json
+    run scan
+    assert_success
+}
+
+@test "modify-os-guard: modify_ テンプレートの OS の分岐で落ち、OS を見ない分岐と modify_ でないテンプレートでは落ちない" {
+    { printf '{{- if eq .chezmoi.os "darwin" -}}\n' && strict_header && printf 'cat\n{{ end -}}\n'; } | put dot_config/modify_a.json.tmpl
+    { strict_header && printf '{{ if ne "linux" .chezmoi.os }}\ncat\n{{ end }}\n'; } | put dot_config/modify_b.json.tmpl
+    run scan
+    assert_failure
+    assert_output --partial 'dot_config/modify_a.json.tmpl:1: [modify-os-guard]'
+    assert_output --partial 'dot_config/modify_b.json.tmpl:3: [modify-os-guard]'
+
+    { strict_header && printf '{{ if eq .profile "work" }}\necho\n{{ end }}\ncat\n'; } | put dot_config/modify_a.json.tmpl
+    git -C "$REPO" rm -q -f dot_config/modify_b.json.tmpl
+    { printf '{{ if eq .chezmoi.os "darwin" -}}\n' && strict_header && printf '{{ end -}}\n'; } | put .chezmoiscripts/run_x.sh.tmpl
+    run scan
+    assert_success
+}

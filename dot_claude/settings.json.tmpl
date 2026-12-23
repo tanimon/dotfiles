@@ -151,6 +151,9 @@
       "Bash(gh pr merge:*)",
       "Bash(gh pr revert)",
       "Bash(gh pr revert:*)",
+      {{/* 素の apm install --global は ~/.claude.json の symlink を平のファイルに潰すか、prune のときに失敗する(dot_apm/CLAUDE.md)。scripts/apm-install-global.sh を使わせる。前方一致なので、別のフラグを先に置いた綴りは止まらない */ -}}
+      "Bash(apm install --global:*)",
+      "Bash(apm install -g:*)",
       "Edit(/etc/**)",
       "Edit(/usr/**)",
       "Edit(/var/**)",
