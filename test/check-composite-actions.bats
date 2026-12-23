@@ -49,9 +49,8 @@ EOF
     assert_output --partial "FAIL $BATS_TEST_TMPDIR/action.yml (Create issue): bash -n"
 }
 
-# 置換しないと shellcheck が SC2296 で落とす。bash -n は通るので shellcheck が無いと空振りする。
+# 置換しないと shellcheck が SC2296 で落とす。bash -n は通る。
 @test "GitHub Actions の式展開はシェル構文として扱わない" {
-    command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
     write_action <<'EOF'
 name: expr
 runs:
@@ -67,7 +66,6 @@ EOF
 }
 
 @test "shellcheck の警告で落ちる" {
-    command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
     write_action <<'EOF'
 name: unquoted
 runs:
@@ -81,6 +79,28 @@ EOF
     run bash "$SCRIPT" "$BATS_TEST_TMPDIR/action.yml"
     assert_failure
     assert_output --partial "(Unquoted): shellcheck"
+}
+
+@test "shellcheck が PATH に無ければ、bash -n だけで通さずに落ちる" {
+    write_action <<'EOF'
+name: unquoted
+runs:
+  using: composite
+  steps:
+    - name: Unquoted
+      shell: bash
+      run: |
+        rm $TARGET
+EOF
+    # 検査に要るコマンドのうち shellcheck だけが無い PATH
+    local tool bin="$BATS_TEST_TMPDIR/bin"
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 0\n' >"$bin/ruby"
+    chmod +x "$bin/ruby"
+    for tool in bash mktemp rm mkdir tr; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    PATH="$bin" run bash "$SCRIPT" "$BATS_TEST_TMPDIR/action.yml"
+    assert_failure
+    assert_output --partial 'shellcheck が PATH に無い'
 }
 
 @test "composite でない action は検査対象にしない" {
@@ -155,7 +175,6 @@ EOF
 
 # 式展開を 1 語に置き換えると定数式に見える。actionlint と同じルールを除外していないと SC2050 で落ちる。
 @test "式展開を置き換えたプレースホルダ由来の shellcheck 警告では落ちない" {
-    command -v shellcheck >/dev/null 2>&1 || skip "shellcheck not installed"
     write_action <<'EOF'
 name: placeholder
 runs:
