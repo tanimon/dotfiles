@@ -67,6 +67,17 @@ slow() {
     assert_output 'test/a.bats'
 }
 
+@test "lib をディレクトリの付かない名前だけで渡すスクリプトの .bats も選び、名前の一部が同じ別の lib では選ばない" {
+    printf 'load_guard --lib reader.bash\n' >"$REPO/executable_guard.sh"
+    git -C "$REPO" add -A
+    run slow --list lib/reader.bash
+    assert_success
+    assert_output 'test/a.bats'
+    run slow --list lib/der.bash
+    assert_success
+    assert_output ''
+}
+
 @test "対象が無ければ何も走らせず、対象があればその .bats だけを走らせる" {
     run slow README.md
     assert_success
@@ -104,4 +115,8 @@ slow() {
     assert_line 'test/harness-weekly.bats'
     run slow --list dot_claude/scripts/lib/command-guard.bash
     assert_line 'test/git-push-guard.bats'
+    # ガードは起動 module に `--lib shell-reader.bash` と渡して読ませる
+    run slow --list dot_claude/scripts/lib/shell-reader.bash
+    assert_line 'test/git-push-guard.bats'
+    assert_line 'test/issue-linkage-guard.bats'
 }

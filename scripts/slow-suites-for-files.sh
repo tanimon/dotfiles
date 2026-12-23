@@ -9,6 +9,7 @@
 # レシピを丸ごと走らせると数分かかり、push が待たされるので .bats の単位で選ぶ。
 # 対応表は持たない。.bats の本文にそのファイルの名前が出るか、.bats そのものなら対象とみなす。
 # source 専用の lib(*.bash)は .bats に名前が出ないことがあるので、lib の名前を書いているスクリプトも変わったとみなす。
+# lib の名前はパスの一部とは限らない(ガードは `--lib <名前>` で起動 module に渡す)ので、前に / があるかは見ない。
 # それより遠い依存は見つけられないので、最後の関門は全件を走らせる CI(lint.yml)。
 # 終了コード: 0 = 対象が無いか、すべて通った。1 = 落ちたテストがある。2 = 判定できない。
 set -euo pipefail
@@ -60,7 +61,7 @@ names=
 for file in "$@"; do
     names+=$(search_name "$file")$'\n'
     case $file in test/*) ;; *.bash)
-        users=$(git grep -lF -e "/${file##*/}" -- '*.sh' '*.bash' ":(exclude)$file") || users=
+        users=$(git grep -lwF -e "${file##*/}" -- '*.sh' '*.bash' ":(exclude)$file") || users=
         while IFS= read -r user; do [[ -z $user ]] || names+=$(search_name "$user")$'\n'; done <<<"$users"
         ;;
     esac
