@@ -16,7 +16,7 @@
 | 指示ファイルとルールはサイズの上限を超えない | `just check-instruction-size`(上限は `scripts/instruction-size-limits.txt`) |
 | ADR の番号を重複させない | `just check-adr-numbers` |
 | ループの PR は Guarded Path を変えない | `just check-guarded-paths` |
-| Guarded Path のシェルスクリプトが使うスクリプトと、そのテストも Guarded Path に載せる | `just test-guarded-paths`(参照から導く。シェル以外の依存は見ない) |
+| Guarded Path のシェルスクリプトが使うスクリプトと、そのテストと、テストが load する helper も Guarded Path に載せる | `just test-guarded-paths`(参照から導く。シェル以外の依存は見ない) |
 | 新しい suite は `lint:` と `.github/workflows/lint.yml` の両方に足す | `just test-ci-parity` |
 | Slow Suite が検査する対象を変えたら、そのレシピも手元で流す(`lint-fast` は飛ばす) | pre-push の `slow-suites` フック(`scripts/slow-suites-for-files.sh`。フックの無い `@claude` の実行では CI の全件だけが止める) |
 | work 用 org 名とローカルアカウント名を書かない | `just scan-sensitive` |

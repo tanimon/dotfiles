@@ -5,9 +5,9 @@
 # ファイルを足せるが、既存のファイルの変更・削除・移動は落とす。# で始まる行と空行は無視する。
 # この照合の規則の正本は scripts/check-guarded-paths.sh の touches_guarded_path で、ここの説明はその要約。
 #
-# ここに載ったシェルスクリプトが使うスクリプトと、それぞれのテスト(test/<名前>.bats)の足し忘れは、
-# test/check-guarded-paths.bats が参照から導いて落とす。シェルスクリプト以外(設定・データ・node のスクリプト)の
-# 足し忘れは検出しないので、足す PR のレビューで確かめる。
+# ここに載ったシェルスクリプトが使うスクリプトと、それぞれのテスト(test/<名前>.bats)と、ここに載った .bats が load する
+# helper の足し忘れは、test/check-guarded-paths.bats が参照から導いて落とす。シェルスクリプト以外(設定・データ・node の
+# スクリプト)の足し忘れは検出しないので、足す PR のレビューで確かめる。
 # ガードは base 側の版を読むので、足した行はマージ後に効く。
 
 # ガード自身。一覧・判定・テストを書き換えられると、ガードを外せる
@@ -16,6 +16,8 @@ scripts/check-guarded-paths.sh
 test/check-guarded-paths.bats
 # ガードのテストが依存するもの。assert_failure などや bats の版を差し替えると、テストが空振りで緑になる
 test/helpers/setup.bash
+# 週次ジョブ・分類器・Eval Case のテストが、偽のコマンドを置くのに使う。置くものを差し替えると、テストが空振りで緑になる
+test/helpers/exec-cache.bash
 package.json
 pnpm-lock.yaml
 
