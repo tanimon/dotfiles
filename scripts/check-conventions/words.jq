@@ -13,6 +13,8 @@ def part_value:
 def word_value:
     if type == "object" and has("Parts") then ([flat_parts[] | part_value] | if any(.[]; . == null) then null else join("") end)
     else null end;
+# 語の文字列。値の決まらない展開は 0 に置き換え、周りの文字だけを読めるようにする(sed "${n}q" は 0q)
+def word_text: [flat_parts[] | part_value // "0"] | join("");
 # 語の末尾の、展開を含まない部分(source "$(dirname "$0")/lib/x.sh" の /lib/x.sh)
 def literal_tail:
     [flat_parts[] | part_value] | reverse | (map(. == null) | index(true)) as $k

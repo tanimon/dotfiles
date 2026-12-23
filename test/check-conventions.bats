@@ -121,6 +121,53 @@ EOF
     assert_success
 }
 
+@test "pipefail-early-exit: 変数を含む sed・awk のプログラム、パスや env 越しの起動、{ } と ( ) の中でも落ちる" {
+    {
+        strict_header
+        cat <<'EOF'
+git log | sed "${n}q"
+git log | sed -n "${n}{p;q;}"
+git log | sed "/$pat/q"
+git log | awk "NR==$n {print; exit}"
+git log | awk -v s="$x" '/"/ { print "a"; exit 1 }'
+git log | /usr/bin/grep -q x
+git log | env -u A LC_ALL=C grep -q x
+git log | command grep "$pat" -q
+git log | { head -n 1; }
+git log | (head -n "$n"; echo done)
+if { git log | grep -q x && echo y; } || true; then :; fi
+x=$(git log | grep -q x && echo y) || true
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_failure
+    for line in 3 4 5 6 7 8 9 10 11 12 13 14; do
+        assert_line --partial "scripts/p.sh:$line: [pipefail-early-exit]"
+    done
+}
+
+@test "pipefail-early-exit: 語としての exit・標準入力から読むパターン・終了コードが捨てられる位置では落ちない" {
+    {
+        strict_header
+        cat <<'EOF'
+git log | awk '/exit code/ { n++ } END { print n }'
+git log | awk '{ print "exit " $1 } # exit'
+git log | awk '$2 == "exit" { n++ } $3 ~ /[/] exit/ { n++ }'
+git log | awk -v word=exit '{ print word }'
+git log | grep -qxFf - list
+git log | { head -n 1; cat >/dev/null; }
+git log | sed "s/$a/$b/"
+git log | head -n "-$n"
+x=$(git log | head -n1) || true
+{ git log | head -n 1; } || true
+[[ -z $x ]] && git log | head -n 1 || true
+while read -r l; do :; done < <(git log | head -n5)
+EOF
+    } | put scripts/p.sh
+    run scan
+    assert_success
+}
+
 @test "lint-tool-skip: justfile と pre-commit の hook が、道具の無いときに検査を飛ばすと落ちる" {
     printf 'zizmor:\n    if command -v zizmor >/dev/null; then zizmor .; else echo skipping; fi\nshfmt:\n    command -v shfmt || { echo skip; exit 0; }\n' | put justfile
     printf "      entry: bash -c 'if command -v just &>/dev/null; then just x; else echo skipping; fi' --\n" | put .pre-commit-config.yaml
