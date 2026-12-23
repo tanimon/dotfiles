@@ -2,8 +2,6 @@
 
 **`dot_apm/apm.yml` + APM (microsoft/apm)** — MCP サーバーだけを宣言する APM のグローバル manifest(`~/.apm/apm.yml` に配置)。Skills / plugins は APM ではなく Claude Code ネイティブの marketplace で管理する(次項)。ターゲットの二重宣言・APM の所有境界・`~/.claude.json` symlink との関係・手動 `apm install` が apply で消える点など運用上の契約は `dot_apm/CLAUDE.md`(`dot_apm/` 配下の作業時に読み込まれる)にまとめてある。
 
-**`dot_config/karabiner/modify_karabiner.json`** — `~/.config/karabiner/karabiner.json` の `profiles[*].complex_modifications.rules` だけを所有する部分管理(`modify_` スクリプト。ルールの実体は `complex_modifications.json`)。所有範囲・空 stdin の扱い・ファイルモードの挙動は `dot_config/karabiner/CLAUDE.md`(`dot_config/karabiner/` 配下の作業時に読み込まれる)にまとめてある。Smoke-tested by `just test-modify`.
-
 **Skill/plugin management via native Claude Code marketplace** — Skills and plugins are managed by Claude Code's own marketplace mechanism, not APM: only it namespaces Skills per plugin (`plugin:skill`). `dot_claude/settings.json.tmpl` declares `enabledPlugins` and `extraKnownMarketplaces`. There is deliberately **no automation** for marketplace registration — `extraKnownMarketplaces` alone does not fetch a marketplace, so on a new machine run `claude plugin marketplace add <owner/repo>` once per `github`-source marketplace listed there. Trade-offs: `docs/solutions/tooling-decisions/apm-skills-vs-native-claude-code-marketplace.md`. `nono@nolabs-ai` has no `extraKnownMarketplaces` entry on purpose (see the comment above that key in `settings.json.tmpl`).
 
 **リポジトリの場所ベースの gitignore 切り替え(includeIf)** — Working Document(`docs/superpowers/` など)を仕事リポジトリでは除外し個人リポジトリでだけ commit する仕組みと不採用案は、`.claude/rules/gitignore-includeif.md`(関連ファイルを扱うときだけ読み込まれる)にある。

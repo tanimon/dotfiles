@@ -70,8 +70,6 @@ For similar past issues, search `docs/solutions/`.
 
 検証コマンドは手で組まない。`shellcheck -x <files>` や `shfmt -i 4 -d <files>` を並べず `just lint` か個別レシピを呼ぶ — 手組みは対象の漏れや `-i 4` の落としで CI と静かにずれる。ブランチ / PR の状態も同じ理由で `bash scripts/pr-context.sh` を使う。
 
-繰り返された誤りのうち仕組みが止めるものは、[ルールと強制の仕組みの対応表](docs/agents/rule-enforcement.md)に載せる。訂正を受けたら、文書を足す前にまず強制の仕組みを作れないかを考え、作ったらこの表に 1 行足す。
-
 ## Known Pitfalls
 
 ### chezmoi CLI & File Management
@@ -80,7 +78,6 @@ For similar past issues, search `docs/solutions/`.
 - **`.chezmoiignore` silently skips** — If `chezmoi add` does nothing, check `.chezmoiignore`.
 - **`.chezmoiignore` `*.txt` is root-level only** — `*.txt` does NOT match nested paths like `.config/gh/extensions.txt`. Use `**/*.txt` for recursive matching, or add explicit entries for nested files. Always verify with `chezmoi managed --source "$(pwd)" | grep <pattern>`.
 - **`.chezmoiignore` bare filenames match target paths** — `.chezmoiignore` evaluates target paths, not source filenames. Adding `.gitignore` blocks `dot_gitignore` → `~/.gitignore` deployment because the target path is `.gitignore`. Likewise, non-prefixed source files (`README.md`, `LICENSE`) are still managed and need explicit entries to stay out of `~/`. `dot_` / `private_` are name-mapping conventions, not a gate on whether chezmoi treats a file as a source.
-- **chezmoi のファイル種別の選び方と `modify_` スクリプトの書き方** — `.claude/rules/chezmoi-patterns.md`。`modify_` は stdout が空だと配置先を消す。
 - **Never edit deployed targets directly** — Always edit the chezmoi source file (under `~/.local/share/chezmoi/`), never the deployed target under `~/`: changes there are overwritten on the next `chezmoi apply` and are not version-controlled. `chezmoi source-path <target>` finds the source file for any managed target.
 - **`docs/` は commit される** — spec と plan(置き場所: `docs/agents/issue-tracker.md`。旧 `docs/plans/`)と EGM の設計書(`docs/designs/`)と `docs/solutions/`(書式は `docs/solutions/README.md`)が対象。個人情報や機密は書かない。`just scan-sensitive` が全ファイルを検査する("Identity leak guard")。
 - **Do not judge `modify_*` files by extension** — `dot_config/karabiner/modify_karabiner.json` has a `.json` extension but is a bash script. Add `! -name 'modify_*'` exclusions to file-type-based linter/formatter globs (`*.json`, `*.yaml`, etc.). Also include `modify_` patterns in pre-commit excludes.
@@ -132,8 +129,6 @@ Single-context, on mattpocock-skills' default layout: the glossary is `GLOSSARY.
 ### Key Patterns
 
 **`dot_apm/apm.yml` + APM (microsoft/apm)** — MCP サーバーだけを宣言する APM のグローバル manifest(`~/.apm/apm.yml` に配置)。Skills / plugins は APM ではなく Claude Code ネイティブの marketplace で管理する(次項)。ターゲットの二重宣言・APM の所有境界・`~/.claude.json` symlink との関係・手動 `apm install` が apply で消える点など運用上の契約は `dot_apm/CLAUDE.md`(`dot_apm/` 配下の作業時に読み込まれる)にまとめてある。
-
-**`dot_config/karabiner/modify_karabiner.json`** — `~/.config/karabiner/karabiner.json` の `profiles[*].complex_modifications.rules` だけを所有する部分管理(`modify_` スクリプト。ルールの実体は `complex_modifications.json`)。所有範囲・空 stdin の扱い・ファイルモードの挙動は `dot_config/karabiner/CLAUDE.md`(`dot_config/karabiner/` 配下の作業時に読み込まれる)にまとめてある。Smoke-tested by `just test-modify`.
 
 **Skill/plugin management via native Claude Code marketplace** — Skills and plugins are managed by Claude Code's own marketplace mechanism, not APM: only it namespaces Skills per plugin (`plugin:skill`). `dot_claude/settings.json.tmpl` declares `enabledPlugins` and `extraKnownMarketplaces`. There is deliberately **no automation** for marketplace registration — `extraKnownMarketplaces` alone does not fetch a marketplace, so on a new machine run `claude plugin marketplace add <owner/repo>` once per `github`-source marketplace listed there. Trade-offs: `docs/solutions/tooling-decisions/apm-skills-vs-native-claude-code-marketplace.md`. `nono@nolabs-ai` has no `extraKnownMarketplaces` entry on purpose (see the comment above that key in `settings.json.tmpl`).
 
