@@ -86,8 +86,7 @@ Two premises shifted mid-discussion and are recorded here so the reasoning is no
 | `Stop` | notify | **remove** | Fires every turn; the primary noise source |
 | `StopFailure` | orca only | **add notify** | Abnormal turn termination |
 
-The orca dispatcher entries already present on each event are left untouched, per the
-contract in `docs/plans/2026-07-18-001-chore-orca-hooks-settings-template-plan.md`. The
+The orca dispatcher entries already present on each event are left untouched. The
 existing `2>>"$HOME/.claude/logs/notify-errors.log"` redirection is preserved on each
 notify entry.
 

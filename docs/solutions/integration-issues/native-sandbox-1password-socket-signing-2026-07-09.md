@@ -163,4 +163,3 @@ commit はサンドボックス内で走るため、フックも Seatbelt 境界
   — 2026-07-30 の検証で使った対照ペアの一般形。本件はその実例リストに追加済み
 - [native-sandbox-git-ssh-to-https-insteadof-reversal.md](native-sandbox-git-ssh-to-https-insteadof-reversal.md)
   — 2026-07-31、`insteadOf` を ssh→https に反転して git を HTTPS 経由で使う変更。上記「`git push` を除外したままにする理由」2026-07-31 追記の詳細
-- `docs/plans/2026-07-09-001-fix-sandbox-1password-socket-and-git-approval-plan.md` — the plan behind this change

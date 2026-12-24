@@ -104,4 +104,3 @@ gh pr create --title "chore: auto-promote instinct" --base main
 - `docs/solutions/integration-issues/github-actions-workflow-consolidation-and-fork-guards-2026-03-31.md` — Workflow guard patterns
 - `docs/solutions/integration-issues/claude-code-review-workflow-tool-permissions-2026-03-29.md` — Two-layer permission model
 - `.github/workflows/auto-promote.yml` — The workflow that prompted this learning
-- `docs/plans/2026-04-05-001-feat-closed-loop-rule-auto-promote-plan.md` — Plan document (R6 updated)

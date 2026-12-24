@@ -84,6 +84,9 @@ jobs:
           # pipeline which silently drops all code-review plugin comments (see #83, #94).
           # Revert to default (true) only after upstream fix is confirmed.
           classify_inline_comments: false
+          # show_full_output は既定の false のままにする。true にすると、ツールの実行結果を含む
+          # 全メッセージが Actions のログに出る。このリポジトリのログは誰でも読めるので機密が漏れうる。
+          # 不具合の調査で有効にしたら、確かめた後に行ごと消す。
           claude_args: '--allowedTools "Bash(gh *),WebFetch"'
           additional_permissions: |
             actions: read

@@ -1,5 +1,8 @@
 name: Security Alerts
 
+# アラートの発生時ではなく週次と手動で処理する。dependabot_alert / code_scanning_alert /
+# secret_scanning_alert は webhook のイベントで、Actions の trigger には使えない。即時に反応するには
+# webhook を受けて repository_dispatch に転送する仕組みが要り、その複雑さに見合わない。
 on:
   schedule:
     # Weekly: Saturday 00:00 UTC (Saturday 09:00 JST)

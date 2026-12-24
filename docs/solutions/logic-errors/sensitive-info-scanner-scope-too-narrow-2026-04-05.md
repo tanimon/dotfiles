@@ -76,8 +76,3 @@ The root cause was a scope limitation in the original `find` command that hardco
 - When adding file-scanning tools, default to scanning the full repo with explicit exclusions rather than limiting to a single directory
 - Keep exclusion patterns consistent across all invocation paths (script default, Makefile variable, pre-commit hook)
 - After changing scan scope, verify the file count to confirm the expansion worked as expected (e.g., 30 files -> 161 files)
-
-## Related Issues
-
-- `docs/plans/2026-04-03-003-feat-pii-scan-plans-harness-plan.md` -- original plan that created scan-sensitive-info.sh (scoped to docs/ at the time)
-- `docs/plans/2026-04-05-003-feat-expand-sensitive-scan-scope-plan.md` -- plan for this scope expansion

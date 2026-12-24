@@ -80,7 +80,7 @@
   copy = "docs/"
 
 # 個人リポジトリでは excludesfile を差し替え、superpowers/ce 系スキル生成の経緯ドキュメント
-# (docs/plans/・docs/superpowers/ 等 — 一覧は ~/.gitignore 側)を commit できるようにする。
+# (docs/superpowers/ 等 — 一覧は ~/.gitignore 側)を commit できるようにする。
 # デフォルト(未登録の場所 = 仕事リポジトリや OSS クローン)は除外側に倒すフェイルセーフ。
 # gitdir は worktree でも本体リポジトリの .git 配下を指すため、worktree にも自動で効く。
 # 注意: この includeIf は上の [core] excludesfile より後に置くこと。git は include を
