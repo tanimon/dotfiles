@@ -115,7 +115,7 @@ context-free banner.
 ## Prevention
 
 - **Every scheduled workflow must end with an `if: failure()` alert step**
-  using `.github/actions/harness-issue-alert` (documented in CLAUDE.md).
+  using `.github/actions/harness-issue-alert` (documented in its `action.yml`).
   The alert steps need `issues: write` permission.
 - **Never let a health gate exit green on a scheduled run without an
   escalation path.** Skipping work is fine; skipping silently is not.
