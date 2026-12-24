@@ -72,6 +72,4 @@ Five changes, plus one discovered during rebase:
 
 ## Related Issues
 
-- `docs/solutions/developer-experience/chezmoi-project-harness-rules-and-ci-2026-03-28.md` -- documents the same CI infrastructure (lint.yml, Makefile, pnpm)
-- `docs/solutions/developer-experience/chezmoi-oxlint-oxfmt-lint-pipeline-gotchas-2026-03-29.md` -- pnpm tool resolution patterns relevant to version management
 - `docs/solutions/integration-issues/renovate-managerfilepatterns-regex-delimiter.md` -- Renovate config for mise/npm dependency management

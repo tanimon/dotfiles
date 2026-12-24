@@ -92,6 +92,5 @@ const re = new RE2(pattern, "gs");
 
 ## Related
 
-- [Managing script-only GitHub repos with Renovate SHA pinning](chezmoi-external-script-repo-with-renovate-sha-pinning.md) — 同じ regex custom manager の初期設定ドキュメント（コード例を本修正に合わせて更新済み）
 - PR #26: https://github.com/tanimon/dotfiles/pull/26
 - Renovate String Pattern Matching: https://docs.renovatebot.com/string-pattern-matching/

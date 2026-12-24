@@ -65,11 +65,11 @@ tags: [apm, claude-code, plugins, marketplace, skills, chezmoi, renovate]
 
 **再び受け入れたリスク**: `enabledPlugins` の `plugin@marketplace` キーは、上流でプラグインまたはマーケットプレイスの名前が変わると静かにマッチしなくなり、エラーも警告もなく Hook・Agent が動かなくなる。これは実際に一度発生した既知の障害モード（ecc ↔ everything-claude-code のリネーム、[harness-silent-failures-scheduled-workflows-and-plugin-rename.md](../integration-issues/harness-silent-failures-scheduled-workflows-and-plugin-rename.md) に詳細記録あり）であり、まさにこれが理由で 2026-08-03 の #260 で APM への一本化が行われた。ユーザーはこのリスクを「知った上で再度受け入れる」という選択をした。
 
-**あえて自動化しなかったもの**: マーケットプレイス登録の自動化。#260 以前は `marketplaces.txt` + `run_onchange_after_add-marketplaces.sh.tmpl` という自動登録スクリプトが存在した（[chezmoi-declarative-marketplace-sync-over-bidirectional.md](../integration-issues/chezmoi-declarative-marketplace-sync-over-bidirectional.md) 参照）。今回の巻き戻しではこれを復元せず、新規マシンでの `claude plugin marketplace add <owner/repo>` を**手動・一度だけ**行う運用にした。
+**あえて自動化しなかったもの**: マーケットプレイス登録の自動化。#260 以前は `marketplaces.txt` + `run_onchange_after_add-marketplaces.sh.tmpl` という自動登録スクリプトが存在した。今回の巻き戻しではこれを復元せず、新規マシンでの `claude plugin marketplace add <owner/repo>` を**手動・一度だけ**行う運用にした。
 
 判断の決め手になったのは、Skill の名前空間分離そのものよりも「**3ファイル/仕組みの並存から1ファイルへの単純化**」がユーザーの明示的な要望だった点である。#260 が APM 一本化を選んだ理由の一つも「MCP サーバー管理・マーケットプレイス登録・プラグイン有効化が3つの別々のファイル/仕組みに分散していたこと」への対応だった。今回の巻き戻しでも同じ単純化の軸は守られており、「マーケットプレイス登録の自動化スクリプトを追加しない」という判断は、名前空間分離の対価として複雑さを増やさないための選択である。つまりこれは「フラットだが自動で名前空間分離されず安全」から「名前空間分離されるが既知のリネーム破損モードと新規マシンでの手動ブートストラップコストを持つ、ただしファイルは1つ」への交換である。
 
-副次的な単純化として、`dependencies.apm` が空になったことで、APM がchezmoi所有の `settings.json.tmpl` に Skill フックを直接書き込む競合が消滅した。`.chezmoiscripts/run_after_apm-install.sh.tmpl` が「`apm.yml` が変化しなくても毎 apply で無条件実行する」必要があったのは、まさにこの Hook 書き込み競合を解消するためだった（[run-after-vs-run-onchange-for-shared-config-ownership.md](../architecture-patterns/run-after-vs-run-onchange-for-shared-config-ownership.md) 参照）。今 `apm.yml` に残るのは MCP サーバー定義のみで、その展開先は `~/.claude.json`（chezmoi が `.tmpl` として所有していないファイル。ただし本リポジトリの CLAUDE.md Known Pitfalls が既に注記している通り、このファイルのトポロジー（symlink か通常ファイルか）は過去に変化しており、今回もその前提を検証済みの事実として扱わず、変化しうるものとして扱う）であるため、競合する完全所有テンプレートはもう存在しない。したがってスクリプトはハッシュゲート方式の `run_onchange_after_apm-install.sh.tmpl` に戻すだけで十分になった。
+副次的な単純化として、`dependencies.apm` が空になったことで、APM がchezmoi所有の `settings.json.tmpl` に Skill フックを直接書き込む競合が消滅した。`.chezmoiscripts/run_after_apm-install.sh.tmpl` が「`apm.yml` が変化しなくても毎 apply で無条件実行する」必要があったのは、まさにこの Hook 書き込み競合を解消するためだった。今 `apm.yml` に残るのは MCP サーバー定義のみで、その展開先は `~/.claude.json`（chezmoi が `.tmpl` として所有していないファイル。ただし本リポジトリの CLAUDE.md Known Pitfalls が既に注記している通り、このファイルのトポロジー（symlink か通常ファイルか）は過去に変化しており、今回もその前提を検証済みの事実として扱わず、変化しうるものとして扱う）であるため、競合する完全所有テンプレートはもう存在しない。したがってスクリプトはハッシュゲート方式の `run_onchange_after_apm-install.sh.tmpl` に戻すだけで十分になった。
 
 ## When to Apply
 
@@ -186,7 +186,5 @@ After（`.chezmoiscripts/run_onchange_after_apm-install.sh.tmpl` の先頭コメ
 ## Related
 
 - [harness-silent-failures-scheduled-workflows-and-plugin-rename.md](../integration-issues/harness-silent-failures-scheduled-workflows-and-plugin-rename.md) — `enabledPlugins`のリネーム破損リスクについての既存の実害記録。今回再受容したリスクの根拠
-- [chezmoi-declarative-marketplace-sync-over-bidirectional.md](../integration-issues/chezmoi-declarative-marketplace-sync-over-bidirectional.md) — 今回あえて復元しなかった`marketplaces.txt`+`run_onchange_`自動登録パターンの記録
-- [run-after-vs-run-onchange-for-shared-config-ownership.md](../architecture-patterns/run-after-vs-run-onchange-for-shared-config-ownership.md) — 同じPR #260系譜の隣接する教訓（`run_after_`/`run_onchange_`の選択基準）
 - [ecc-plugin-enablement-and-selective-rules-install-2026-04-03.md](../integration-issues/ecc-plugin-enablement-and-selective-rules-install-2026-04-03.md) — ネイティブプラグインの3層ライフサイクル（登録/インストール/有効化）モデル
 - `docs/superpowers/specs/2026-08-02-apm-skill-mcp-management-design.md` — 今回部分的に巻き戻した元の移行設計

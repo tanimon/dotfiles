@@ -74,8 +74,8 @@ So every bare `chezmoi` invocation — `apply`, `diff`, `status`, `managed`, `ig
 a different question, fluently.
 
 **The fix was already documented, and was still missed twice in one session.** That is the part
-worth carrying forward. `check-templates-render-only-no-json-validation.md`'s Prevention section
-already said, verbatim: "Always pass `--source "$(pwd)"` when rendering for verification. Without
+worth carrying forward. The Prevention section of a solutions doc on
+JSON validation already said, verbatim: "Always pass `--source "$(pwd)"` when rendering for verification. Without
 it, `chezmoi` uses its configured source dir (`~/.local/share/chezmoi`), so edits made in a
 separate worktree/checkout won't appear — the render (and any `chezmoi diff`) silently reflects
 the wrong copy." The convention also lived in `Makefile:213`. Two agents in the same session still
@@ -329,8 +329,7 @@ the `--source` fix for `execute-template`, `managed`, and `ignored`; the absence
 `{{ .chezmoi.sourceDir }}` reference at
 `.chezmoiscripts/run_onchange_after_pull-nono-packs.sh.tmpl:20`; the pre-existing
 `--source "$$(pwd)"` convention at `Makefile:213`; the `test-nono-profile` target at
-`Makefile:435`; the verbatim Prevention bullet in
-`../integration-issues/check-templates-render-only-no-json-validation.md`; `--force` semantics
+`Makefile:435`; `--force` semantics
 from `chezmoi apply --help`; and the `nono why` proxy-only answer.
 
 Reported by the session that produced this learning and **not** re-verified here: the exact
@@ -354,21 +353,12 @@ fault injections.
 
 ## Related
 
-- [check-templates renders only, it does not validate JSON](../integration-issues/check-templates-render-only-no-json-validation.md) — same silent-failure
-  family, and the doc whose Prevention section already carried the `--source` fix. Its framing is
-  narrower (verification renders); this doc covers `apply`/`diff`/`managed`/`ignored` and the
-  `--force`/TTY trap.
-- [Project-specific harness rules and CI](../developer-experience/chezmoi-project-harness-rules-and-ci-2026-03-28.md) — states `--source`
-  is needed for `include` resolution. That reason is real but incomplete: `--source` is required
-  whenever the invoking worktree differs from the configured source dir, `include` or not.
 - [nono sandbox migration observations](../integration-issues/nono-sandbox-migration-observations-2026-07-25.md) — source of the
   `nono why` transport-modelling instance cited above.
 - [1Password SSH signing under the native sandbox](../integration-issues/native-sandbox-1password-socket-signing-2026-07-09.md)
   — fail open な強制機構の実例の出所。`nono why` の例と地続きで、そこで「間違った transport を
   モデルしている」原因になっている生 TCP と HTTP(S) プロキシの区別が、この変更で `git push` だけを
   `excludedCommands` に残す理由でもある。
-- [.chezmoiignore blocking dot_gitignore deployment](../integration-issues/chezmoiignore-blocking-dot-gitignore-deployment-2026-04-03.md) — origin of
-  the `chezmoi managed | grep` verification idiom this doc shows failing vacuously.
 - `CLAUDE.md` Known Pitfalls carries two entries of this class, arrived at independently: the
   chezmoi-source-worktree one (which states the stricter deploy-after-merge default reconciled
   above) and the difftastic one. Both now point back here for the general shape; keep the three in

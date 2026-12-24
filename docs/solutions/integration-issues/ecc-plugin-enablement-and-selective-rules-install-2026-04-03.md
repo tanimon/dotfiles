@@ -123,6 +123,4 @@ chezmoi and the `run_onchange_` script write to the same `~/.claude/rules/` dire
 
 ## Related Issues
 
-- `docs/solutions/integration-issues/chezmoi-declarative-marketplace-sync-over-bidirectional.md` — establishes the declarative sync pattern used here
-- `docs/solutions/integration-issues/chezmoi-apply-overwrites-runtime-plugin-changes.md` — documents why runtime-mutable files must not use regular templates
 - Memory: `claude_code_plugin_lifecycle.md` — auto memory recording of the three-layer discovery (auto memory [claude])

@@ -56,7 +56,7 @@ done
 
 - `jq`は既に他レシピ（`scan-sensitive`等）で前提とされている依存のため新規追加なし。
 - レンダリング失敗（既存チェック）とJSON妥当性失敗（新規チェック）を両方とも`fail=1`に集約し、最終的に`exit 1`する既存の集約ロジックを踏襲する。
-- コンテンツ検証（特定キーの値が正しいか等）はスコープ外 — `docs/solutions/integration-issues/check-templates-render-only-no-json-validation.md`が言う「構文妥当性のみ」の範囲に留める。
+- コンテンツ検証（特定キーの値が正しいか等）はスコープ外 — 「構文妥当性のみ」の範囲に留める。
 
 ## ④ nono プロファイルの実動作smoke test
 

@@ -75,6 +75,5 @@ Security review of this change confirmed it introduces **no new escalation primi
 ## Related Issues
 
 - `docs/solutions/integration-issues/makefile-mktemp-silent-pass-and-macos-tmpdir-sandbox.md` — the prior observation of the `/var/folders` denial for bare `mktemp -d`, fixed there at the call site via `${TMPDIR:-/tmp}`. This change is the general sandbox-config resolution.
-- `docs/solutions/integration-issues/check-templates-render-only-no-json-validation.md` — why `make check-templates` is not sufficient to verify a JSON-shaped `.tmpl` edit, and the `jq` verification pattern used above.
 - `docs/solutions/integration-issues/native-sandbox-1password-socket-signing-2026-07-09.md` — the native-sandbox `excludedCommands` / git-signing interaction referenced by the security analysis.
 - PR #227 (`feat(claude): sandbox allowWrite に低リスク temp ディレクトリを追加`) — the change this documents.
