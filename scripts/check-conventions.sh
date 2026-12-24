@@ -55,7 +55,12 @@ report_file() {
 # NUL 区切りで読むのは、非 ASCII や空白や改行を含むパスを、git の引用(core.quotePath)を通さずに読むため
 git ls-files -z --cached --others --exclude-standard --deduplicate >"$WORK/files" || die "git ls-files に失敗した"
 files=()
+top_level_names=
 while IFS= read -r -d '' f; do
+    # chezmoi は symlink も配置するので、ルートの名前は symlink を除く前に集める
+    if [[ -e $f || -L $f ]]; then
+        case $'\n'"$top_level_names" in *$'\n'"${f%%/*}"$'\n'*) ;; *) top_level_names+=${f%%/*}$'\n' ;; esac
+    fi
     [[ -f $f && ! -L $f ]] || continue
     [[ -r $f ]] || die "読めないファイルがある: $f"
     files+=("$f")
@@ -95,11 +100,15 @@ external_files=()
 claude_text_files=()
 lib_files=()
 bats_files=()
+remove_files=()
+modify_files=()
 run_candidates=0
 for f in "${files[@]+"${files[@]}"}"; do
     base=${f##*/}
     case $base in run_*) run_candidates=1 ;; esac
     case $base in *.bats) bats_files+=("$f") ;; esac
+    case $base in .chezmoiremove | .chezmoiremove.tmpl) remove_files+=("$f") ;; esac
+    case $base in modify_*) modify_files+=("$f") ;; esac
     case $f in
     .github/workflows/*/*) ;;
     .github/workflows/*.yml | .github/workflows/*.yaml)
@@ -140,6 +149,7 @@ for f in "${files[@]+"${files[@]}"}"; do
         ;;
     esac
     case $f in dot_claude/* | .claude/*) flags="$flags claude" ;; esac
+    case $base in modify_*) flags="$flags modify" ;; esac
     shell_files+=("$f")
     shell_flags+=("$flags")
 done
@@ -343,6 +353,75 @@ check_bats_locale() {
     done <justfile
 }
 
+# 末尾が /*・/**・/**/* の行は中身を 1 つずつ対象にするので、chezmoi が扱えない種類のファイル(Unix socket や fifo)が
+# 残っていると、status か apply の全体が `unsupported file type` の exit 1 で落ちる(どちらが落ちるかは glob の形と
+# ファイルの深さで変わる)。ディレクトリ名だけの行は中身ごと消し、どちらも落ちない
+CHEZMOIREMOVE_GLOB_RE='^[[:space:]]*[^#[:space:]].*/[*][*]?[[:space:]]*$'
+check_chezmoiremove_glob() {
+    local f line n
+    for f in "${remove_files[@]+"${remove_files[@]}"}"; do
+        n=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            n=$((n + 1))
+            # chezmoi は行末のコメントを外してから読む
+            [[ ${line%%[[:space:]]#*} =~ $CHEZMOIREMOVE_GLOB_RE ]] || continue
+            report "$f:$n: [chezmoiremove-glob] 末尾の /* や /** は、中に socket が残っていると chezmoi の status か apply を落とす — ディレクトリ名だけの行にする"
+        done <"$f"
+    done
+}
+
+# source のルートに置いたファイルは、.chezmoiignore に書かないとホーム直下に配置される。ホーム直下に置く本物の dotfile は
+# . で始まるので、. で始まらない target は repo-only のファイルの書き忘れとみなす。例外は macOS の ~/Library だけ。
+# .chezmoiignore の解釈は chezmoi に任せる(list_run_scripts と同じ理由で、骨組みの source に聞く)
+check_repo_only_ignored() {
+    local name bare f skeleton=$WORK/top-skeleton found=0
+    [[ -f .chezmoiignore || -f .chezmoiignore.tmpl ]] || return 0
+    mkdir -p "$skeleton" "$WORK/destination" "$WORK/cache"
+    : >"$WORK/chezmoi.toml"
+    while IFS= read -r name; do
+        case $name in
+        '' | run_*) continue ;;
+        .chezmoiignore*) cp "$name" "$skeleton/$name" || die "骨組みの source に写せない: $name" && continue ;;
+        .chezmoidata* | .chezmoitemplates) cp -R "$name" "$skeleton/$name" || die "骨組みの source に写せない: $name" && continue ;;
+        .*) continue ;;
+        esac
+        # 配置先の名前を決める属性の接頭辞を外す
+        bare=$name
+        while :; do
+            case $bare in
+            private_* | readonly_* | exact_* | empty_* | encrypted_* | executable_* | create_* | modify_* | remove_* | external_* | symlink_*) bare=${bare#*_} ;;
+            *) break ;;
+            esac
+        done
+        case $bare in dot_* | Library) continue ;; esac
+        found=1
+        if [[ -d $name ]]; then mkdir "$skeleton/$name"; else : >"$skeleton/$name"; fi
+    done <<<"$top_level_names"
+    ((found)) || return 0
+    chezmoi managed --source "$skeleton" --destination "$WORK/destination" --cache "$WORK/cache" \
+        --config "$WORK/chezmoi.toml" --persistent-state "$WORK/chezmoi-state.boltdb" \
+        --include files,dirs,symlinks,remove --path-style source-relative >"$WORK/top-managed" || die "chezmoi managed に失敗した"
+    while IFS= read -r f; do
+        report "$f:1: [repo-only-ignored] ホーム直下に配置される — repo-only なら .chezmoiignore に足し、dotfile なら dot_ を付ける"
+    done <"$WORK/top-managed"
+}
+
+# modify_ のテンプレート(.tmpl と、chezmoi:modify-template の行を持つファイル)の OS の分岐は、当たらない OS で stdout を空にしやすく、空なら chezmoi が配置先を消す。
+# else で両方の OS を埋めた分岐は安全だが、行の正規表現では見分けられないので一律に止める。値の切り替えはシェルの側で書ける。
+# シェルの `uname` による早期 exit も同じ消え方をするが、ここでは見ない
+MODIFY_OS_GUARD_RE='[{][{]-?[[:space:]]*(else[[:space:]]+)?if[[:space:]][^}]*[.]chezmoi[.]os([^A-Za-z]|$)'
+check_modify_os_guard() {
+    local f line n
+    for f in "${modify_files[@]+"${modify_files[@]}"}"; do
+        n=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            n=$((n + 1))
+            [[ $line =~ $MODIFY_OS_GUARD_RE ]] || continue
+            report "$f:$n: [modify-os-guard] OS の分岐は、当たらない OS で出力が空になると配置先を消す — 分岐を外し、対象外の OS は .chezmoiignore で外す(値の切り替えは command -v などシェルの側で書く)"
+        done <"$f"
+    done
+}
+
 # 検査の道具が無いときに飛ばして成功する分岐(判定と理由は tool-skip.jq)。justfile のレシピの本文と pre-commit の
 # entry を、行番号を保ったままシェルのプログラムとして 1 つずつ取り出して見る
 extract_recipes() { # <justfile> <出力先のディレクトリ>
@@ -428,6 +507,9 @@ tool_skips() { # <報告に書くパス> <構文木>…
 }
 
 check_run_script_location
+check_chezmoiremove_glob
+check_repo_only_ignored
+check_modify_os_guard
 check_shell
 check_lint_tool_skip
 check_lib_header

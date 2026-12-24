@@ -44,7 +44,7 @@ Adding a Claude Code skill collection (gstack) to chezmoi-managed dotfiles requi
 
 When `{{ if eq .chezmoi.os "darwin" }}` wraps the entire script including the shebang, chezmoi renders an empty string on non-matching OS. For `run_onchange_` scripts, chezmoi treats empty output as a no-op and skips execution entirely. This is safe and correct.
 
-**This is NOT the same as `modify_` scripts**, where empty stdout deletes the target file. The CLAUDE.md pitfall "modify_ scripts: empty stdout = target deletion" applies exclusively to `modify_` scripts.
+**This is NOT the same as `modify_` scripts**, where empty stdout deletes the target file. The "modify_ Script Safety" section of `.claude/rules/chezmoi-patterns.md` applies exclusively to `modify_` scripts.
 
 Reference pattern: `.chezmoiscripts/run_onchange_after_install-gh-extensions.sh.tmpl` uses this exact structure.
 

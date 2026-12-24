@@ -404,7 +404,7 @@
 #### GitHub Actions
 
 - 入力データ: transcript は runner に無い。使うには、ローカルから何らかの形でアップロードする必要がある。transcript には絶対パスや仕事の文脈が含まれ、このリポジトリは public なので、その点も考える必要がある。
-- 認証: 前例がある。`CLAUDE_CODE_OAUTH_TOKEN` の失効により、2026-06-07 から毎週 `401 Invalid authentication credentials` で失敗し、気づかれたきっかけは CI のメールだけだった(`docs/solutions/integration-issues/harness-silent-failures-scheduled-workflows-and-plugin-rename.md` の L9、L35、L102、L128-L129)。現在の定期 workflow には `harness-issue-alert` による通知がある(CLAUDE.md の「Scheduled workflow failure alerting」)。
+- 認証: 前例がある。`CLAUDE_CODE_OAUTH_TOKEN` の失効により、2026-06-07 から毎週 `401 Invalid authentication credentials` で失敗し、気づかれたきっかけは CI のメールだけだった(`docs/solutions/integration-issues/harness-silent-failures-scheduled-workflows-and-plugin-rename.md` の L9、L35、L102、L128-L129)。現在の定期 workflow には `harness-issue-alert` による通知がある(`.github/actions/harness-issue-alert/action.yml`)。
 
 #### 既存設計書が headless を外した理由
 

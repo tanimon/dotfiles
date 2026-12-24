@@ -115,6 +115,51 @@ assert_guard_wired() {
     done
 }
 
+# 確認が要る綴りはフックが判定する(ADR 0009)。ask に戻すと、日常の push とループバック宛の curl まで毎回確認になり、
+# フックの allow は ask に負けるので緩める手段も無い
+@test "git push と curl の広い ask ルールを permissions.ask に戻していない" {
+    run jq -r '.permissions.ask[] | select(test("^Bash\\((git push|curl)\\b"))' "$SETTINGS"
+    assert_success
+    assert_output ''
+    # 抽出の式が空振りしていないこと
+    run jq -rn '"Bash(git push:*)", "Bash(git push *)", "Bash(curl:*)", "Bash(git pull:*)"
+        | select(test("^Bash\\((git push|curl)\\b"))'
+    assert_equal "${#lines[@]}" 3
+}
+
+# 素の apm install --global は ~/.claude.json の symlink を壊す(dot_apm/CLAUDE.md)。
+# 前方一致なので、フラグが install の直後に来る綴りだけを止める
+@test "素の apm install --global が permissions.deny にある" {
+    local rule
+    for rule in 'Bash(apm install --global:*)' 'Bash(apm install -g:*)'; do
+        jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$SETTINGS" >/dev/null ||
+            fail "permissions.deny に $rule が無い(scripts/apm-install-global.sh を使わせる)"
+    done
+}
+
+# inline_hook_violations FILE: 自前の hook のうち、スクリプトを呼ぶだけの 2 つの形(素の語の引数は可)に当たらない command を出す
+inline_hook_violations() {
+    jq -r '.hooks[][].hooks[].command // empty | select(test("orca/agent-hooks") | not)
+        | select(test("^\"\\$HOME/\\.claude/scripts/[a-z-]+\\.sh\"( [A-Za-z0-9_-]+)*$") | not)
+        | select(test("^bash -c '\''mkdir -p \"\\$HOME/\\.claude/logs\" && \"\\$HOME/\\.claude/scripts/[a-z-]+\\.sh\" 2>>\"\\$HOME/\\.claude/logs/[a-z-]+\\.log\" \\|\\| true'\''$") | not)' "$1"
+}
+
+# インラインの command は JSON とシェルの 2 重のエスケープになるので、判定や加工はスクリプトのファイルに置く。
+# orca の dispatcher は orca が書いた形のまま持つので対象外
+@test "自前の hook の command はスクリプトを呼ぶだけで、インラインに処理を書いていない" {
+    run inline_hook_violations "$SETTINGS"
+    assert_success
+    assert_output ''
+    jq '.hooks.PostToolUse += [{hooks: [{type: "command", command: "bash -c '\''jq -r .x | grep -q y'\''"}]}]' "$SETTINGS" >"$BATS_TEST_TMPDIR/bad.json"
+    run inline_hook_violations "$BATS_TEST_TMPDIR/bad.json"
+    assert_output "bash -c 'jq -r .x | grep -q y'"
+    # 引数つきの呼び出しと、command を持たない種類の hook は通す
+    jq '.hooks.Stop += [{hooks: [{type: "command", command: "\"$HOME/.claude/scripts/notify.sh\" stop"}, {type: "prompt", prompt: "done?"}]}]' "$SETTINGS" >"$BATS_TEST_TMPDIR/good.json"
+    run inline_hook_violations "$BATS_TEST_TMPDIR/good.json"
+    assert_success
+    assert_output ''
+}
+
 # create-issue.sh は作成先が個人 owner の範囲内かを自分で検査するので、確認なしで実行できる(ADR 0024)。
 # ask に残ると allow より優先されて確認が戻るので、ask に無いことも確かめる。
 @test "create-issue.sh の呼び出しが ~ 形と展開形の両方で permissions.allow にあり、ask に無い" {

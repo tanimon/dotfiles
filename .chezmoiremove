@@ -8,13 +8,9 @@
 .claude/commands/harness-rule-lifecycle.md
 .claude/commands/promote-instincts.md
 .claude/commands/resolve-harness-issues.md
-.claude/skills/compound-harness-knowledge/**
 .claude/skills/compound-harness-knowledge
-.claude/skills/ecc-observer-diagnosis/**
 .claude/skills/ecc-observer-diagnosis
-.claude/skills/propose-harness-improvement/**
 .claude/skills/propose-harness-improvement
-.claude/skills/validate-harness-proposal/**
 .claude/skills/validate-harness-proposal
 
 # The Node notify implementation and its Seatbelt wrapper were retired in favor
