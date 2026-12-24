@@ -93,6 +93,7 @@ oxfmt:
 @test-composite-actions:
     LC_ALL=C pnpm exec bats test/check-composite-actions.bats
 
+# ghalint は併用しない。SHA の pin・permissions・secrets の扱いなど、ポリシーの大半を zizmor がより深く検査する。
 # Security audit GitHub Actions workflows and local actions
 @zizmor: (_require "zizmor")
     zizmor .github/

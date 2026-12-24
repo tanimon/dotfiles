@@ -14,6 +14,11 @@ on:
 
 jobs:
   claude:
+    # issue_comment の payload には pull_request.head が無い。ここに fork ガード(head.repo.full_name の比較)を
+    # 書くと常に偽になり、job が黙って skip される。このイベントの防御は author_association が担う。
+    # GitHub App の bot(claude[bot] など)は author_association が常に NONE なので、この条件では起動しない。
+    # bot に許すなら github.event.sender.login の完全一致を足す。許可リストに NONE を足すと誰でも起動でき、
+    # sender.type == 'Bot' は任意の App を通すので、どちらも使わない。
     if: |
       (github.event_name == 'issue_comment' &&
         contains(github.event.comment.body, '@claude') &&
@@ -67,9 +72,13 @@ jobs:
         uses: anthropics/claude-code-action@f27be6b65a4652f08a2ba3cff79114829b588967 # v1.0.252
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # zizmor: ignore[secrets-outside-env]
+          # 理由は security-alerts.yml の use_commit_signing のコメント
           use_commit_signing: true
           plugin_marketplaces: 'https://github.com/mattpocock/skills.git'
           plugins: 'mattpocock-skills@mattpocock'
+          # 許可は 2 層あり、両方要る。job の permissions と additional_permissions は GITHUB_TOKEN のスコープ、
+          # --allowedTools は Claude Code 自身のツールの承認。ログの「requires approval」「haven't granted」は
+          # 後者の不足で、GitHub の権限を足しても直らない。ツールが拒否されても job は成功で終わる。
           claude_args: '--allowedTools "Bash(gh *),Bash(just *),Bash(bats *),Bash(pnpm exec *),Bash(git checkout *),Bash(git status *),Bash(git diff *)"'
           additional_permissions: |
             actions: read
@@ -92,4 +101,6 @@ jobs:
             actions: read
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
+          # --comment が無いと、code-review plugin は PR に何も投稿せず、job は成功で終わる。
+          # 変更を確かめるときは小さい PR を使わない。些細な PR はレビューを省くので、壊れていても見分けられない。
           prompt: '/code-review:code-review ${{ github.repository }}/pull/${{ github.event.issue.number || github.event.pull_request.number }} --comment'

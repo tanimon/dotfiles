@@ -3,4 +3,6 @@ self-hosted-runner:
 
 config-variables: null
 
+# 「unknown Webhook event」の警告を ignore で黙らせない。webhook のイベント名と `on:` のトリガー名は別物で、
+# 無効な名前(dependabot_alert など)を書くと、workflow 全体が 1 つの job も動かさずに失敗する。
 paths: {}
