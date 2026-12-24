@@ -81,8 +81,7 @@ solutions ドキュメントの 3 箇所へ伝播していた。
   無ゲート。これらは append-only ですらないため、Tier 1 の定義そのものに反していた。
 - `deny` 配列は変更前後で同一だったため、diff を見る限り「防御は何も減っていない」ように読めた。
   実際に減っていたのは `ask` 側であり、そこが本当に効いていた。
-- 変更に付随する `jq` アサーション（`docs/superpowers/plans/2026-07-25-permission-tier-model.md`
-  Step 1）は **PASS していた**。配列メンバーシップと件数しか検査しておらず、マッチャの意味論を
+- 変更に付随する `jq` アサーションは **PASS していた**。配列メンバーシップと件数しか検査しておらず、マッチャの意味論を
   検査していなかったため。
 
 ## What Didn't Work
@@ -111,8 +110,8 @@ solutions ドキュメントの 3 箇所へ伝播していた。
 ### 配列メンバーシップのアサーション
 
 実装計画は `chezmoi execute-template` の出力に対し `jq -e` で「移動対象 6 件が `allow` に在る」
-「`ask` に残っていない」「`allow`/`ask`/`deny` の件数が期待値と一致する」等を検証していた
-（`docs/superpowers/plans/2026-07-25-permission-tier-model.md:66-100`）。これは意図どおり動作し
+「`ask` に残っていない」「`allow`/`ask`/`deny` の件数が期待値と一致する」等を検証していた。
+これは意図どおり動作し
 **PASS した**。しかし検査していたのは配列の中身であって、マッチャの挙動ではない。この欠陥クラスは
 メンバーシップのアサーションでは原理的に検出できない。
 
@@ -228,8 +227,6 @@ append-only 性がマッチャのレベルで成立している。追加した�
 - `docs/superpowers/specs/2026-07-25-permission-tier-model-design.md` — Tier モデル本体。
   冒頭の訂正ノート、`push` を not Tier 1 とする根拠、および本件の結果として追加された
   Tier 1 の強制可能性要件を含む。
-- `docs/superpowers/plans/2026-07-25-permission-tier-model.md` — 実装計画。PASS したが本欠陥を
-  捕らえられなかった `jq` アサーションを含む。
 - `docs/solutions/integration-issues/native-sandbox-1password-socket-signing-2026-07-09.md` —
   `git push` が `sandbox.excludedCommands` に入っている経緯（承認ゲートが唯一の統制になる理由）。
 - PR #240 — 本変更。本稿執筆時点で open・未マージ。

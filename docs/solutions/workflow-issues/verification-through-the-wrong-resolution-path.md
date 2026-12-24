@@ -235,7 +235,7 @@ the chezmoi one:
   されうる——対比ペアは「check が2つの状態を区別できること」しか証明せず、両状態が保証された解決パス
   経由で読まれていることまでは保証しない。名前ベースの `--profile` 解決は対比の両側に同一に効くため、
   対比だけでは今回の問題を検出できなかった（検出できたのは「削除前後で結果が変化しない」こと自体を
-  疑ったため）。(See `../../superpowers/plans/2026-08-06-issue-210-sandbox-hardening.md` and PR
+  疑ったため）。(See PR
   [tanimon/dotfiles#272](https://github.com/tanimon/dotfiles/pull/272).)
 - **サンドボックスの許可キーは、片側だけの実行では検証できない**（2026-07-30、別 session）。
   `sandbox.network.allowUnixSockets` に 1Password の agent socket を追加して commit 署名が通った
