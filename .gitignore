@@ -12,7 +12,7 @@ node_modules/
 scripts/sensitive-patterns.local.txt
 
 # docs/ is version-controlled in this repo. Override the global ~/.gitignore
-# (dot_gitignore) `docs/plans` and `docs/superpowers` entries so new files under
+# (dot_gitignore) Working Document entries so new files under
 # docs/ are not ignored here.
 !docs/plans/
 !docs/plans/**
