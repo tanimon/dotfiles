@@ -94,5 +94,9 @@ Claude Code 専用のルール。どのリポジトリでも成立する。
   認証の確認は `gh auth status` か `gh auth token >/dev/null 2>&1 && echo ok` で行う。
 - **`git diff` は difftastic で表示される。** このマシンは `diff.external = difft` なので、出力に `+` / `-` の行頭記号が無い。
   grep や wc で機械処理するときは `git diff --no-ext-diff` を使う。行頭記号の grep が 0 行でも「差分なし」の証拠にならない。
+- **`git rev-parse --short` には 1 つのリビジョンだけを渡す。** `--short` は `--verify` を含意するので、
+  `git rev-parse --short HEAD origin/main` は `fatal: Needed a single revision`(exit 128)で止まり、`&&` で繋いだ後続
+  (`git switch` など)が走らない。複数を並べるときは `git rev-parse HEAD origin/main | cut -c1-8` か、1 つずつ
+  `git rev-parse --short <rev>` を呼ぶ。**理由:** 14 セッションで同じ書き方が繰り返され、push 後のブランチの切り替えが飛んだ例がある。
 - **Bash で読んだだけのファイルは Edit できない。** `Edit` / `Write` は `Read` ツールで読んだファイルにしか使えず、
   `cat` や `sed -n` で読んでも `File has not been read yet` で失敗する。直前に `Read` するか、編集も Bash で行う。

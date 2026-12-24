@@ -1,0 +1,15 @@
+{
+  "id": "pr718-56957784",
+  "adopted": "2026-12-19",
+  "title": "[2026-12-04] `git rev-parse --short` には 1 つのリビジョンだけを渡す",
+  "failure_patterns": [],
+  "eval": {
+    "status": "evaluated",
+    "case_id": "2026-12-19-56957784",
+    "with": 1,
+    "without": 0,
+    "delta": 1
+  },
+  "pr": 718,
+  "via": "weekly"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "pr718-e904a6c0",
+  "adopted": "2026-12-19",
+  "title": "[2026-12-04] PDF のページを読めるよう poppler を Brewfile に入れる",
+  "failure_patterns": ["shell-pitfall", "tool-contract", "unclassified"],
+  "eval": {
+    "status": "exempt",
+    "reason": "ルールではなく道具の導入で、効果は poppler がマシンに入っているかで決まる。ツールを持たない依頼では再現できない"
+  },
+  "pr": 718,
+  "via": "weekly"
+}

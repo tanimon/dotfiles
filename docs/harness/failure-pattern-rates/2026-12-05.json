@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-05",
+  "since": 1795827707,
+  "until": 1796439256,
+  "sessions": 26,
+  "detections": 39,
+  "classified": 39,
+  "classification": "ok",
+  "patterns": {
+    "unverified-claim": {
+      "occurrences": 0,
+      "sessions": 0,
+      "rate": 0
+    },
+    "wrong-verification-path": {
+      "occurrences": 0,
+      "sessions": 0,
+      "rate": 0
+    },
+    "sandbox-boundary": {
+      "occurrences": 2,
+      "sessions": 2,
+      "rate": 0.0769
+    },
+    "shell-pitfall": {
+      "occurrences": 7,
+      "sessions": 5,
+      "rate": 0.1923
+    },
+    "tool-contract": {
+      "occurrences": 17,
+      "sessions": 6,
+      "rate": 0.2308
+    },
+    "stale-environment": {
+      "occurrences": 1,
+      "sessions": 1,
+      "rate": 0.0385
+    },
+    "instruction-violation": {
+      "occurrences": 3,
+      "sessions": 2,
+      "rate": 0.0769
+    },
+    "wait-and-lifecycle": {
+      "occurrences": 0,
+      "sessions": 0,
+      "rate": 0
+    },
+    "external-cause": {
+      "occurrences": 2,
+      "sessions": 2,
+      "rate": 0.0769
+    },
+    "unclassified": {
+      "occurrences": 7,
+      "sessions": 7,
+      "rate": 0.2692
+    }
+  }
+}
