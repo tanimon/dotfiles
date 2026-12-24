@@ -128,7 +128,7 @@ unchanged.
 | `gh issue delete`, `gh issue transfer` | 3 | Irreversible or hard to undo. |
 | `git push` (**superseded 2026-09-16 — see the addendum at the end of this document; it left `ask` and is now hook-enforced**) | not Tier 1 | A plain `git push` does append to an existing branch, but the append-only property is not expressible in prefix rules. The `deny` entries `Bash(git push --force:*)`, `--force-with-lease`, and `-f` match only when the flag immediately follows `git push`; `git push origin main --force`, `git push origin main -f`, and `git push origin +main` are all force pushes that evade them, and `git push --delete origin foo`, `git push origin :foo`, `git push --mirror`, `git push --prune` delete remote refs outright. Granting `push` would make every one of those silent. Same flag-position problem as `git reset` below and `gh api`. The `deny` entries are retained, but they close only the leading-flag spellings — the `ask` gate is what actually covers the rest. |
 | `git reset` | 3 | `--hard` destroys uncommitted work unrecoverably. Splitting `Bash(git reset --hard:*)` into `ask` while allowing `Bash(git reset:*)` is defeated by `git reset HEAD~1 --hard` — the flag-position problem again. |
-| `git rebase`, `git cherry-pick`, `git filter-branch` | 3 | History rewriting. |
+| `git rebase` (**2026-12-24 に Tier 0 へ変更。末尾の addendum を参照**), `git cherry-pick`, `git filter-branch` | 3 | History rewriting. |
 | `gh release` / `secret` / `variable` / `workflow` / `repo` / `label` / `gist` / `run` / `cache` verbs | 2–3 | Unchanged. Applying the tier model to them produces the same placement they already have. |
 
 ### Explicit `allow` enumeration
@@ -317,3 +317,13 @@ The correct label is **hook-enforced**, a third category alongside the rule-enfo
 - 届く範囲は作成先リポジトリの owner を基準に評価する、と改めた。issue-linkage スキルの `create-issue.sh` は
   作成先が個人 owner の範囲内かを自分で検査するので、上の「What deliberately stays in `ask`」の `gh issue create` の行の例外として allow に置く。
   原則と適用の条件は `docs/adr/0024-reach-is-judged-by-the-target-repository-owner.md`。
+
+## Addendum 2026-12-24: `git rebase` を Tier 0 にして ask から外す
+
+- 上の表は「履歴の書き換え」を理由に Tier 3 としていたが、rebase が書き換えるのはローカルのブランチだけで、`git merge` を
+  Tier 0 とした理由がそのまま当てはまる。未コミットの変更があれば始まらず、元のコミットは reflog と `ORIG_HEAD` から戻せる。
+  書き換えた履歴を公開するには force push が要り、それは git-push-guard が `deny` する。
+- 30 日分の対話セッションで rebase の確認は 17 件あり、拒否は 0 件だった。
+- allow には足さない。`--exec` が任意のコマンドを走らせうるので、auto mode の classifier に任せる。
+- `git reset`(`--hard` が未コミットの変更を消す)、`git filter-branch`、`git cherry-pick` は ask に残す。
+- `npm ci` / `pnpm install` も同じ日に ask から外し、フックの判定に移した(`docs/adr/0027-locked-installs-pass-inside-the-isolation-boundary.md`)。

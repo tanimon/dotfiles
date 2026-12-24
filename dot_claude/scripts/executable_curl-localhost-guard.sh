@@ -12,7 +12,7 @@
 #
 # egress の境界(nono のプロキシか、Claude Code の Bash サンドボックスのプロキシ)が強制されているときは、
 # ループバック以外の宛先でも、http(s) への GET だけを送る curl は止めない。宛先のホストは境界が縛り、
-# 本文・認証・メソッド・プロキシを変える flag が無いことをこのフックが読む(ADR 0026。境界の判定は egress_enforced)。
+# 本文・認証・メソッド・プロキシを変える flag が無いことをこのフックが読む(ADR 0026。境界の判定は command_guard_isolation_enforced)。
 #
 # Decision contract (docs: PreToolUse hookSpecificOutput):
 #   ask         — curl を実行しうる token があり、宛先がループバックだけだと示せず、egress の境界の内側で
@@ -72,7 +72,7 @@ fi
 # 扱いは segment の走査(classify_segment)の前の判定で決める。
 command_guard_start --name curl-localhost-guard --verb "$COMMAND_GUARD_VERB" --on-unreadable ask \
     --lib shell-reader.bash \
-    --require 'shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_segment_follows shell_reader_text_floor_matches'
+    --require 'command_guard_isolation_enforced shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_segment_follows shell_reader_text_floor_matches'
 # command_guard_start から戻った時点で、COMMAND(.tool_input.command。動詞に一致する)と jq が使える。
 
 ASK_REASON='curl-localhost-guard: 宛先がループバック(localhost / 127.0.0.0/8 / [::1])だけだとも、egress の境界の内側で送る GET だけだとも確認できないため、承認が必要です。無人の実行(claude -p)では承認する人がいないため、この確認は拒否として返り、この curl は実行されません。'
@@ -295,30 +295,8 @@ classify_short_bundle() {
 }
 
 # --- egress の境界 -----------------------------------------------------------
-
-# ループバック以外の宛先に GET を送る curl を無出力にしてよいか(ADR 0026)。宛先のホストを縛るのは
-# egress の境界で、このフックは境界が強制されていることだけを確かめる:
-# - nono の内側(INSIDE_NONO_SANDBOX が空でない)。nono のプロキシが allow_domain の外への接続を拒む。
-# - Claude Code の Bash サンドボックスが有効(~/.claude/settings.json の sandbox.enabled が true)で、
-#   この呼び出しが dangerouslyDisableSandbox: true を付けていない。サンドボックスのプロキシが
-#   allowedDomains の外への接続を止める。
-# どちらかを読めない(設定ファイルが無い・JSON でない、stdin の値が真偽値でない)ときは境界が無いとみなす。
-# project / local / managed の設定と CLI の --settings が sandbox.enabled を上書きする経路は読まない(ADR 0026 の残存)。
-# jq を 2 回起動するので、ループバック以外の宛先を見たときにだけ 1 回評価して EGRESS_ENFORCED に残す。
-EGRESS_ENFORCED=''
-egress_enforced() {
-    if [[ -z "$EGRESS_ENFORCED" ]]; then
-        EGRESS_ENFORCED=0
-        if [[ -n "${INSIDE_NONO_SANDBOX:-}" ]]; then
-            EGRESS_ENFORCED=1
-        elif [[ -n "${HOME:-}" && -f "$HOME/.claude/settings.json" ]] &&
-            [[ "$(jq -r '.sandbox.enabled == true' "$HOME/.claude/settings.json" 2>/dev/null)" == true ]] &&
-            [[ "$(printf '%s' "$COMMAND_GUARD_STDIN" | jq -r '.tool_input.dangerouslyDisableSandbox // false | tostring' 2>/dev/null)" == false ]]; then
-            EGRESS_ENFORCED=1
-        fi
-    fi
-    [[ $EGRESS_ENFORCED -eq 1 ]]
-}
+# 境界の内側かは command_guard_isolation_enforced(lib/command-guard.bash)が答える。宛先のホストを縛るのは境界の
+# プロキシ(nono の allow_domain、Bash サンドボックスの allowedDomains)で、このフックは縛らない(ADR 0026)。
 
 # http / https の scheme を明示した、ホストを問わない URL か。境界の内側の GET として読める形だけを通す。
 # scheme の省略は拒む: curl は `ftp.` / `dict.` / `ldap.` などで始まるホストに別のプロトコルを推測する。
@@ -472,7 +450,7 @@ classify_curl() {
     # URL が無い curl(`curl -s`、素の `curl`)は、宛先がループバックだと示せないので ask にする。
     [[ $urls -gt 0 ]] || return 1
     [[ $remote -eq 0 ]] && return 0
-    [[ $get_only -eq 1 ]] && egress_enforced
+    [[ $get_only -eq 1 ]] && command_guard_isolation_enforced
 }
 
 # Commands allowed to sit beside curl in a pipeline or a compound command.

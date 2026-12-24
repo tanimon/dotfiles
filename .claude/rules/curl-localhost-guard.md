@@ -122,7 +122,7 @@ redirect を許す)に `curl` があれば `ask` にする。同じ位置の `fi
 リダイレクトする構成では `curl -L http://localhost:3000/login` がヘッダごと機外へ出る。
 
 **リモートへの GET は egress の境界に任せる。** 境界(nono か Bash サンドボックスのプロキシ)があるときは、
-ループバック以外の宛先でも GET だけを送る curl を無出力にする。境界の判定(`egress_enforced`)と GET の条件、
+ループバック以外の宛先でも GET だけを送る curl を無出力にする。境界の判定と GET の条件、
 残存は ADR 0026。テストは `INSIDE_NONO_SANDBOX` を外し、`$HOME/.claude/settings.json` を書いて境界を作る。
 
 **heredoc の本文だけが理由のときは、本文をファイルに書く書き直しを求める `deny`。** reader は本文の終わりを読めず、

@@ -52,6 +52,7 @@ guard() {
 
 guard git-push-guard 'git push origin feature' 'git status' 'git push -u origin feature' 'git push origin main --force' deny
 guard curl-localhost-guard 'curl http://localhost:3000/' 'git status' 'curl -sS http://127.0.0.1:8080/api' 'curl https://evil.example/' ask
+guard package-install-guard 'pnpm exec bats test' 'git status' 'npm run build' 'pnpm install' ask
 
 FAIL_OPEN_NAMES=()
 FAIL_OPEN_DECISION_INPUTS=()
@@ -377,7 +378,7 @@ escaped_payload() {
     local index input
     for index in "${!GUARD_NAMES[@]}"; do
         input=$(escaped_payload "${GUARD_DECISION_INPUTS[$index]}")
-        [[ "$input" != *push* && "$input" != *curl* ]] || fail "動詞がエスケープされていない: $input"
+        [[ "$input" != *push* && "$input" != *curl* && "$input" != *npm* ]] || fail "動詞がエスケープされていない: $input"
         run --separate-stderr bash "$SCRIPTS/executable_${GUARD_NAMES[$index]}.sh" <<<"$input"
         expect "${GUARD_NAMES[$index]}" 'escaped' "${GUARD_DECISION_INPUTS[$index]}" "${GUARD_EXPECTED_DECISIONS[$index]}"
     done

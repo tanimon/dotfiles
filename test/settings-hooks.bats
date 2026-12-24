@@ -1,8 +1,8 @@
 # ~/.claude/settings.json の hook 配線の契約テスト。
 #
-# guard hook(git-push-guard / curl-localhost-guard / issue-linkage-guard)は ADR 0009 の強制点だが、
+# guard hook(git-push-guard / curl-localhost-guard / package-install-guard / issue-linkage-guard)は ADR 0009 の強制点だが、
 # 未配線だと無出力=判定なしでフェイルオープンする。script 単体のテスト
-# (test/git-push-guard.bats / test/curl-localhost-guard.bats)は配線を見ないので、
+# (test/git-push-guard.bats / test/curl-localhost-guard.bats / test/package-install-guard.bats)は配線を見ないので、
 # hooks ブロックから登録を消しても他の suite は緑のまま通る。この suite がその穴を塞ぐ。
 #
 # 描画は test/helpers/render.bash を通し、その結果を jq で見る。Source の
@@ -77,6 +77,10 @@ assert_guard_wired() {
     assert_guard_wired curl-localhost-guard
 }
 
+@test "package-install-guard が PreToolUse の Bash に直接配線されている" {
+    assert_guard_wired package-install-guard
+}
+
 @test "issue-linkage-guard が PreToolUse の Bash に直接配線されている" {
     assert_guard_wired issue-linkage-guard
 }
@@ -87,9 +91,10 @@ assert_guard_wired() {
         | scan("\\.claude/scripts/([A-Za-z0-9._/-]+\\.[A-Za-z0-9]+)") | .[0]] | unique[]' "$SETTINGS"
     assert_success
     local scripts="$output"
-    # 抽出が空なら検査が空振りする。guard 3 本は必ず含まれる
+    # 抽出が空なら検査が空振りする。guard 4 本は必ず含まれる
     assert_line git-push-guard.sh
     assert_line curl-localhost-guard.sh
+    assert_line package-install-guard.sh
     assert_line issue-linkage-guard.sh
     local name source
     while IFS= read -r name; do
@@ -125,6 +130,20 @@ assert_guard_wired() {
     run jq -rn '"Bash(git push:*)", "Bash(git push *)", "Bash(curl:*)", "Bash(git pull:*)"
         | select(test("^Bash\\((git push|curl)\\b"))'
     assert_equal "${#lines[@]}" 3
+}
+
+# 固定ロックの復元は package-install-guard が通し(ADR 0027)、git rebase は classifier に任せる(tier-model spec)。
+# 依存を足すサブコマンドと、作業を捨てうる git reset の確認は残す
+@test "npm ci・pnpm install・git rebase は permissions.ask に無く、依存の追加と git reset は残っている" {
+    local rule
+    for rule in 'Bash(npm ci:*)' 'Bash(pnpm install:*)' 'Bash(git rebase:*)'; do
+        jq -e --arg r "$rule" '.permissions.ask | index($r) == null' "$SETTINGS" >/dev/null ||
+            fail "permissions.ask に $rule が戻っている"
+    done
+    for rule in 'Bash(npm install:*)' 'Bash(npm i:*)' 'Bash(npm add:*)' 'Bash(pnpm add:*)' 'Bash(pnpm dlx:*)' 'Bash(pnpm update:*)' 'Bash(git reset:*)' 'Bash(git filter-branch:*)'; do
+        jq -e --arg r "$rule" '.permissions.ask | index($r) != null' "$SETTINGS" >/dev/null ||
+            fail "permissions.ask に $rule が無い"
+    done
 }
 
 # 素の apm install --global は ~/.claude.json の symlink を壊す(dot_apm/CLAUDE.md)。
