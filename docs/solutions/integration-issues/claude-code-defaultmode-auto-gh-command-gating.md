@@ -115,10 +115,6 @@ Tier モデル（`docs/superpowers/specs/2026-07-25-permission-tier-model-design
   bypassPermissions 下でも発火）を **git** の更新系に適用した先行事例。本ドキュメントはその
   **gh 版アナログ**。同ドキュメントは `gh *` を `sandbox.excludedCommands` に置いており、
   サンドボックス除外と権限ゲートが直交して両立する点を本ドキュメントで明確化している。
-- `docs/solutions/integration-issues/claude-code-review-workflow-tool-permissions-2026-03-29.md` —
-  同じ Claude Code 権限システムだが鏡像のケース。GitHub Actions の `permissionMode: default`
-  では逆に過剰**拒否**が問題になり `--allowedTools "Bash(gh *)"` で解消した。`defaultMode: auto`
-  の過剰**承認**とは正反対の既定挙動。
 - `docs/solutions/integration-issues/claude-code-internal-sandbox-nested-seatbelt-conflict.md` —
   `sandbox.enabled` / ネスト Seatbelt の挙動（settings.json の sandbox ブロックの文脈）。
 - PR #224 — 本変更。

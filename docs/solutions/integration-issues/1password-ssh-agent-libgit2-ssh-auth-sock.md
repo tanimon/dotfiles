@@ -91,4 +91,3 @@ Verification was empirical: re-running `sheldon lock --update` with the correcte
 
 ## Related Issues
 
-- [claude-code-action-unsigned-commits-2026-04-05.md](./claude-code-action-unsigned-commits-2026-04-05.md) — a different layer of 1Password SSH signing failure (CI lacks `op-ssh-sign`). When signing/auth is the symptom, distinguish the layer: missing CI signing config, wrong local `SSH_AUTH_SOCK`, or OpenSSH-vs-libgit2 agent routing.

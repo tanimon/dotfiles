@@ -73,6 +73,8 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # GITHUB_TOKEN は permissions: の指定によらず Dependabot と secret scanning のアラートを読めないので、
+      # GitHub App のトークンを使う。PAT と違い、自動で失効し、個人に結び付かず、手での更新が要らない。
       - name: Generate security alerts token
         if: steps.check-app.outputs.available == 'true'
         id: app-token
@@ -95,6 +97,8 @@ jobs:
           scope="$ALERT_SCOPE"
           errors=""
 
+          # stdout は $() が JSON として受け取るので、::warning:: は stderr に出す。
+          # API の失敗を `2>/dev/null || echo 0` のように潰さない。403 がアラート 0 件に見える。
           gather_alerts() {
             local type="$1" endpoint="$2" jq_filter="$3" token="$4"
             if [ "$scope" = "all" ] || [ "$scope" = "$type" ]; then
@@ -170,6 +174,9 @@ jobs:
         uses: anthropics/claude-code-action@f27be6b65a4652f08a2ba3cff79114829b588967 # v1.0.252
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # zizmor: ignore[secrets-outside-env]
+          # main の ruleset が署名を要求するので外さない。外すと action は git CLI で未署名のコミットを作り、
+          # job は成功しても PR をマージできない。true なら GitHub API でコミットを作るので、鍵を持たずに署名が付く。
+          # ssh_signing_key は rebase や cherry-pick が要るときの代替だが、鍵の管理が増えるので使わない。
           use_commit_signing: true
           prompt: |
             Sweep the open Dependabot and code scanning alerts in this repository. Scope: ${{ steps.scope.outputs.alert_type }} ("all" means both).
