@@ -600,7 +600,8 @@ command_words() {
 
 @test "the command word skips every prefix in the table" {
     local prefix
-    for prefix in time nohup command builtin eval env exec sudo doas nice timeout xargs parallel stdbuf ionice caffeinate; do
+    for prefix in time nohup command builtin eval env exec sudo doas nice timeout xargs parallel stdbuf ionice caffeinate \
+        noglob nocorrect setsid watch script flock strace taskset chrt; do
         shell_reader_read "$prefix git push"
         assert_equal "$prefix:$(command_words)" "$prefix:1:git"
     done

@@ -69,7 +69,7 @@ read — reimplementing gtr's merge rules would double-copy under `gtr new`.
 Tested by `just test-scripts` (`test/worktree-include.bats`).
 
 パスのエスケープ対策は `..` の文字列チェックだけでは閉じない。`..` を一切綴らずに worktree の外へ
-出る経路が3つあり(いずれも修正前に実際に再現済み)、それぞれ別の防御が要る: (1) main worktree 側の
+出る経路が3つあり、それぞれ別の防御が要る: (1) main worktree 側の
 **シンボリックリンク** — leaf が `foo.txt -> ~/.ssh/id_ed25519` の場合も、中間ディレクトリが
 `sub -> /etc` の場合も、`[[ -f ]]` は真になり `cp -p` はリンク先の中身をコピーする。(2) worktree 側の
 **シンボリックリンクのディレクトリ** — `.claude -> $HOME` があると `mkdir -p` が成功して worktree の
@@ -87,13 +87,13 @@ Tested by `just test-scripts` (`test/worktree-include.bats`).
 `.worktreeinclude` の1行に改行は入りえないので改行区切りは実質「分割しない」であり、glob 展開の
 *結果*が再分割されることもない。ただしデフォルト `IFS` は末尾の空白を暗黙に落としていたので、
 `.gitignore` 同様に末尾空白を無視する明示的なトリム(`${pattern%"${pattern##*[![:space:]]}"}`)を
-対にして入れてある。`[[:space:]]` は CR を含むため、CRLF でチェックアウトされた
-`.worktreeinclude` もこれで通る。
+対にして入れてある。`[[:space:]]` は CR を含むため、CRLF でチェックアウトされた `.worktreeinclude` もこれで通る。
 
 **Command Guard** — PreToolUse(`matcher: "Bash"`)で走り、`deny` / `ask` / 無出力だけを返すフック。起動部は `lib/command-guard.bash`(`.claude/rules/command-guard.md`)、コマンドの読み取りは `lib/shell-reader.bash`(`.claude/rules/shell-reader.md`)。
-- `executable_git-push-guard.sh`: git push の破壊的な綴りを `deny`、読み切れない綴りを `ask` か `deny`。判定・残存リスク・テストの書き方は `.claude/rules/git-push-guard.md`。
-- `executable_curl-localhost-guard.sh`: ループバック宛か境界内の GET と読み切れない curl に `ask`。判定・残存リスクは `.claude/rules/curl-localhost-guard.md`。
-- `executable_issue-linkage-guard.sh`: 範囲内のリポジトリの `gh issue create` と、issue-linkage スキルの印の無い `gh pr create` を `deny`。判定・残存はスクリプトのヘッダ。
+- `executable_git-push-guard.sh`: git push の破壊的な綴りを `deny`、読み切れない綴りを `ask` か `deny`(`.claude/rules/git-push-guard.md`)。
+- `executable_curl-localhost-guard.sh`: ループバック宛か境界内の GET だと示せない curl に `ask`(`.claude/rules/curl-localhost-guard.md`)。
+- `executable_package-install-guard.sh`: 境界内の固定ロックの復元だと示せない `npm ci` / `pnpm install` に `ask`(ADR 0027)。
+- `executable_issue-linkage-guard.sh`: 範囲内のリポジトリの `gh issue create` と、issue-linkage スキルの印の無い `gh pr create` を `deny`。詳細はヘッダ。
 
 **secretlint guard hook** — `dot_claude/scripts/executable_secretlint-guard.sh` は `PostToolUse`(`matcher: "Write"`)で走り、スクリプトの `case` に挙げたパスへの書き込みだけを secretlint に通す。対象パスは stdin JSON の `tool_input.file_path` で受け取る — `$CLAUDE_FILE` という環境変数は存在しない。保存時に format する PostToolUse フックは置いていない: インラインで `pnpm lint:fix` を呼ぶと全プロジェクトの .ts 編集ごとに走り、script の無いリポジトリでは失敗するので、置くなら外部スクリプト + `pnpm run --if-present` ガード + bats テストにする。検出時は `exit 2` で stderr をモデルに返す(`exit 1` はユーザーにしか見えない)。`jq` / `secretlint` が無ければ無出力で exit 0。`just test-scripts`(`test/secretlint-guard.bats`)が偽の secretlint で対を検証する。
 

@@ -14,6 +14,8 @@
 #     --name は英小文字と `-` だけ(jq が無くても固定文の JSON に埋めるため)、--lib はこのディレクトリの basename。
 #   command_guard_emit deny|ask <理由>
 #     判定の JSON を出す。deny / ask 以外は受け付けず、起動の失敗と同じに扱う(Command Guard は allow を返さない)。
+#   command_guard_isolation_enforced
+#     この呼び出しが隔離の境界の内側で走るなら 0。command_guard_start の後に呼ぶ(使う guard は --require に書く)。
 #
 # guard が source の前に設定する global:
 #   COMMAND_GUARD_STDIN         stdin の内容
@@ -31,7 +33,7 @@
 #   変数はその関数のローカル変数になり、start から戻ると消える(bash 3.2 には declare -g が無い)。この関数のローカル
 #   変数は lib のトップレベルの代入と衝突しないよう `_command_guard_` で始める。guard が読む lib のトップレベルの
 #   変数が start から戻っても残ることは test/guard-contract.bats が確かめる。
-# - 公開の 2 関数はファイルの末尾に置く。途中で切れた module では公開の関数のどちらかが欠け、guard の declare -F が
+# - command_guard_emit と command_guard_start はファイルの末尾に置く。途中で切れた module ではこのどちらかが欠け、guard の declare -F が
 #   捕まえる(内部の関数だけが欠けた module は作られない)。
 
 _COMMAND_GUARD_NAME=command-guard
@@ -66,6 +68,28 @@ _command_guard_unreadable_input() {
         _command_guard_unreadable "$1"
     fi
     exit 0
+}
+
+# この呼び出しが隔離の境界(GLOSSARY の Isolation Boundary)の内側で走るか。
+# - nono の内側(INSIDE_NONO_SANDBOX が空でない)。
+# - Claude Code の Bash サンドボックスが有効(~/.claude/settings.json の sandbox.enabled が true)で、
+#   この呼び出しが dangerouslyDisableSandbox: true を付けていない。
+# どちらかを読めない(設定ファイルが無い・JSON でない、stdin の値が真偽値でない)ときは境界が無いとみなす。
+# project / local / managed の設定と CLI の --settings が sandbox.enabled を上書きする経路は読まない(ADR 0026 の残存)。
+# jq を 2 回起動するので、結果を _COMMAND_GUARD_ISOLATION に残す。
+_COMMAND_GUARD_ISOLATION=''
+command_guard_isolation_enforced() {
+    if [[ -z "$_COMMAND_GUARD_ISOLATION" ]]; then
+        _COMMAND_GUARD_ISOLATION=0
+        if [[ -n "${INSIDE_NONO_SANDBOX:-}" ]]; then
+            _COMMAND_GUARD_ISOLATION=1
+        elif [[ -n "${HOME:-}" && -f "$HOME/.claude/settings.json" ]] &&
+            [[ "$(jq -r '.sandbox.enabled == true' "$HOME/.claude/settings.json" 2>/dev/null)" == true ]] &&
+            [[ "$(printf '%s' "${COMMAND_GUARD_STDIN-}" | jq -r '.tool_input.dangerouslyDisableSandbox // false | tostring' 2>/dev/null)" == false ]]; then
+            _COMMAND_GUARD_ISOLATION=1
+        fi
+    fi
+    [[ $_COMMAND_GUARD_ISOLATION -eq 1 ]]
 }
 
 command_guard_emit() {

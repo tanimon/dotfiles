@@ -449,7 +449,8 @@ shell_reader_command_word() {
         name=${word#=}
         name=${name%\`}
         case "${name##*/}" in
-        time | nohup | command | builtin | eval | env | exec | sudo | doas | nice | timeout | xargs | parallel | stdbuf | ionice | caffeinate)
+        time | nohup | command | builtin | eval | env | exec | sudo | doas | nice | timeout | xargs | parallel | stdbuf | ionice | caffeinate | \
+            noglob | nocorrect | setsid | watch | script | flock | strace | taskset | chrt)
             after_prefix=1
             position=$((position + 1))
             ;;

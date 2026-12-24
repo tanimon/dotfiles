@@ -5,12 +5,13 @@ paths:
   - "dot_claude/scripts/lib/command-guard.bash"
   - "dot_claude/scripts/executable_git-push-guard.sh"
   - "dot_claude/scripts/executable_curl-localhost-guard.sh"
+  - "dot_claude/scripts/executable_package-install-guard.sh"
   - "dot_claude/scripts/executable_issue-linkage-guard.sh"
   - "test/guard-contract.bats"
 ---
 
 **Command Guard の起動部** — PreToolUse の Command Guard(GLOSSARY。git-push-guard・curl-localhost-guard・
-issue-linkage-guard)は、起動部を `dot_claude/scripts/lib/command-guard.bash` に持たせ、各 guard は宣言(動詞・
+package-install-guard・issue-linkage-guard)は、起動部を `dot_claude/scripts/lib/command-guard.bash` に持たせ、各 guard は宣言(動詞・
 失敗の向き・ログ名・使う lib と求める関数)と判定だけを書く。interface と、起動の手順がその形である理由の
 正本は module のヘッダ。起動時の振る舞いの正本は `test/guard-contract.bats`(`just test-guard-contract`)。
 
@@ -27,9 +28,11 @@ issue-linkage-guard)は、起動部を `dot_claude/scripts/lib/command-guard.bas
   放棄させる)。ログの出力先の決定は module が持ち、開けたときだけ繋ぐ。`test/settings-hooks.bats` が描画した
   `settings.json` でこの形(`.exact`)を固定している。すべての guard を 1 本の dispatcher にまとめて policy を引数で
   選ぶ形は、この契約を壊すので採らない。
+- **隔離の境界の内側かで判定を変える guard** は、module の `command_guard_isolation_enforced` を使う(curl-localhost-guard と
+  package-install-guard。`--require` にも書く)。境界の条件を guard に写さない。
 - **ログ**は `~/.claude/logs/<name>-errors.log`。起動 module 自体が壊れたときの診断だけは、ログを開く前なので
   フックの stderr に出る(判定は ask のまま)。
-- **4 本目の Command Guard を足すとき**は、既存の guard の自前の部分を写して動詞と固定文の名前を変え、
+- **Command Guard を足すとき**は、既存の guard の自前の部分を写して動詞と固定文の名前を変え、
   `command_guard_start` に宣言を渡し、`test/guard-contract.bats` の `guard`(読めなければ ask)か
   `fail_open_guard`(読めなければ無出力)の一覧に 1 行足す。配線した guard が一覧に無いと、同じファイルの test
   「PreToolUse に配線された *-guard.sh はすべていずれかの一覧にある」が落ちる。

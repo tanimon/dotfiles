@@ -138,7 +138,7 @@ Single-context, on mattpocock-skills' default layout: the glossary is `GLOSSARY.
 
 **Claude Code sandbox (nono)** — `claude-nono` in `dot_config/zsh/sandbox.zsh` (on trial; plain `claude` is unwrapped) runs Claude Code inside [nono](https://github.com/nolabs-ai/nono) (Homebrew, macOS Seatbelt / Linux Landlock, deny-all default), extending the official `nolabs-ai/claude` pack via `dot_config/nono/profiles/claude-seal.json`. See `dot_config/nono/CLAUDE.md` for the full policy detail (egress control, git/gh-inside-the-boundary, 1Password signing, accepted security residuals, the native Bash sandbox).
 
-**Command Guard hooks** — `dot_claude/scripts/executable_git-push-guard.sh` と `executable_curl-localhost-guard.sh` は `PreToolUse`(`matcher: "Bash"`)で走り、`deny` / `ask` / 無出力だけを返す。`allow` は返さない: フックの `allow` は ask ルールに負ける(`docs/adr/0009-command-guard-hooks-gate-without-allow.md`)。フックが死ぬと確認は外れる(フェイルオープン)。判定と残存リスクは `.claude/rules/git-push-guard.md` と `.claude/rules/curl-localhost-guard.md`、共有の reader は `.claude/rules/shell-reader.md`。ほかのフック(通知・worktree の seeding・secretlint)は `dot_claude/scripts/CLAUDE.md`。
+**Command Guard hooks** — `dot_claude/scripts/executable_{git-push,curl-localhost,package-install}-guard.sh` は `PreToolUse`(`matcher: "Bash"`)で走り、`deny` / `ask` / 無出力だけを返す。`allow` は返さない: フックの `allow` は ask ルールに負ける(`docs/adr/0009-command-guard-hooks-gate-without-allow.md`)。フックが死ぬと確認は外れる(フェイルオープン)。判定と残存リスクは `.claude/rules/` の同名の rule(package-install は ADR 0027)、共有の reader は `.claude/rules/shell-reader.md`。ほかのフック(通知・worktree の seeding・secretlint)は `dot_claude/scripts/CLAUDE.md`。
 
 **Harness self-improvement loop** — Local-only, PR-gated. A SessionEnd hook
 (`harness-reflect-trigger.sh`) records substantial sessions (>= 10 assistant turns) to

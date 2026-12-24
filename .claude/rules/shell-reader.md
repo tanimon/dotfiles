@@ -6,11 +6,12 @@ paths:
   - "test/shell-reader.bats"
   - "dot_claude/scripts/executable_git-push-guard.sh"
   - "dot_claude/scripts/executable_curl-localhost-guard.sh"
+  - "dot_claude/scripts/executable_package-install-guard.sh"
   - "dot_claude/scripts/executable_issue-linkage-guard.sh"
 ---
 
 **shell command reader** — `dot_claude/scripts/lib/shell-reader.bash` は、Bash ツールのコマンド文字列を
-読む処理を git-push-guard・curl-localhost-guard・issue-linkage-guard で共有するための source 専用ライブラリ
+読む処理を git-push-guard・curl-localhost-guard・package-install-guard・issue-linkage-guard で共有するための source 専用ライブラリ
 (`test/shell-reader.bats` が単体でテストする)。`set` は呼び出し側に従う。
 
 - **interface。** `shell_reader_read <文字列>` が引用符を外した token 列(`SHELL_READER_TOKENS`。
@@ -51,8 +52,8 @@ paths:
   - `shell_reader_command_word` — segment のコマンドの語(GLOSSARY の Command Word)を、`SHELL_READER_COMMAND_INDEX`
     (segment の中の index。無ければ token 数)と `SHELL_READER_COMMAND_NAME`(先頭のバッククォートと zsh の語頭の `=` を
     外した語。パスは残す。無ければ空)で返す。読み飛ばすのは代入(`name=` / `name+=` / `name[…]=`。`env` の後ろも)、
-    シェルのキーワード、前置詞の表の語。**token の判定に使う前置詞の表はここ 1 か所にだけ置く**(git-push-guard と issue-linkage-guard が
-    使い、どちらも読み飛ばした前置詞をすべて透過する。表が広がると両 guard とも塞ぐ向きにしか動かない)。前置詞の名前は
+    シェルのキーワード、前置詞の表の語。**token の判定に使う前置詞の表はここ 1 か所にだけ置く**(git-push-guard・
+    issue-linkage-guard・package-install-guard が使い、どれも読み飛ばした前置詞をすべて透過する。表が広がると塞ぐ向きにしか動かない)。前置詞の名前は
     両端のバッククォート・`=`・パスを外して照合する。前置詞の直後が `-…` なら、そこで読み飛ばしを止める(`sudo -u x` の語は
     `-u`、`timeout 5` の語は `5`) — オプションの文法は前置詞ごとにも GNU / BSD でも違い、読むと表が膨らみ続けるため。
     読み飛ばした語の種類は返さない(手前の token をどう使うかは guard の policy)。curl-localhost-guard はこの関数を
@@ -89,6 +90,6 @@ paths:
 - **`LC_ALL=C` と byte 数の上限。** 走査は byte 単位(多バイトのロケールで `${s:i:1}` が先頭から数え直して
   二乗で遅くなるのを避ける)。上限 8192 は byte で数えるので、呼び出し側のロケールに依存しない。
 - **読み込みに失敗したとき**の扱いは Command Guard の起動 module(`lib/command-guard.bash`、`.claude/rules/command-guard.md`)が
-  各 guard の失敗の向きどおりに決める(git-push-guard と curl-localhost-guard は `ask`、issue-linkage-guard は
+  各 guard の失敗の向きどおりに決める(git-push-guard・curl-localhost-guard・package-install-guard は `ask`、issue-linkage-guard は
   無出力。正本は `test/guard-contract.bats`)。module が関数の中で source するので、このライブラリはトップレベルで
   `declare` / `typeset` を使わない。
