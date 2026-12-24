@@ -13,11 +13,12 @@ date: 2026-12-24
 
 - **`Bash(pnpm install --frozen-lockfile:*)` を allow に足す** — 却下。ask が allow に勝つので、`Bash(pnpm install:*)` が ask にある限り効かない。
 - **ask の 2 行を消すだけにする** — 却下。`Bash(npm:*)` / `Bash(pnpm:*)` の allow に当たり、素の `pnpm install` も `pnpm install <パッケージ>` も確認なしで通る。
-- **`npm install` と `pnpm add` もフックに移す** — 却下。どの引数でも依存を足しうるので、前方一致の ask で足りる。
+- **`npm install` と `pnpm add` もフックに移す** — 却下。どの引数でも依存を足しうるので、引数を読む必要が無い。`pnpm -C <dir> add` や `npm --prefix <dir> install` のように、オプションをサブコマンドの前に置くと前方一致の ask に当たらず allow で通る抜けは以前からあり、この決定では塞がない。
 
 ## Consequences
 
 - **フックが死ぬと、`npm ci` と `pnpm install` は確認なしで通る。** git push や curl と違い、classifier ではなく allow の `Bash(npm:*)` / `Bash(pnpm:*)` に当たる。`pnpm install <パッケージ>` も含む。未配線は `test/settings-hooks.bats` が捕まえる。
 - **ロックファイル自体の書き換えは見ない。** ロックファイルを手で書き換えてから復元すれば、確認なしで任意のパッケージが入る。書き換えは差分に残り、実行は境界の内側に限られる。
-- **コマンド文字列の外は見ない。** `bash -c "pnpm install"` の内側、`$PM install`、`pnpm $SUB`、前の呼び出しで export した `npm_config_*`、`.npmrc` は判定に入らない。
-- **読み切れない復元は `ask` のまま。** `--store-dir` のような許可リストに無いフラグ、`> ${DIR}/log` のような引用符の無い `${…}`、同じコマンドにプロセス置換があるものは確認が出る。
+- **コマンド文字列の外は見ない。** `bash -c "pnpm install"` の内側、`$PM install`、`pnpm $SUB`、起動時の環境や読み込んだファイルが設定した `npm_config_*`、`.npmrc`(同じコマンドの `npm config set` を含む)は判定に入らない。同じコマンドの文字列に `npm_config_` があれば `ask` にする。
+- **読み切れない復元は `ask` のまま。** `--store-dir` のような許可リストに無いフラグ、`> ${DIR}/log` のような引用符の無い `${…}`、同じコマンドにプロセス置換があるものは確認が出る。引用符の中に埋まった行は `--frozen-lockfile` やサブコマンドの区別まで読まないので、`npm ci` の行があるだけのコミットメッセージは `ask`、heredoc で渡す PR 本文は書き直しの `deny` になる。
+- **バッククォートの中のインストールは、固定ロックの復元でも `ask`。** 二重引用符の中のバッククォートはシェルが実行するので、``gh pr edit --body "… `pnpm install` …"`` は言及ではなくインストールになる。単引用符の中、`\` でエスケープしたもの、区切りの語を引用した heredoc の本文は実行されないので数えない。

@@ -69,7 +69,9 @@ expect() {
 @test "引数や取得元を変えうる前置きがあれば、固定ロックの復元でも ask" {
     expect ask 'npm_config_registry=https://evil.example npm ci' 'NODE_OPTIONS=--require=./x.js pnpm install --frozen-lockfile' \
         'env npm_config_registry=https://evil.example npm ci' 'sudo npm ci' 'sudo -u x npm ci' 'echo left-pad | xargs pnpm install --frozen-lockfile' \
-        'timeout 60 pnpm install' 'nohup pnpm install &' '2>/dev/null pnpm install' 'corepack pnpm install' 'mise exec -- pnpm install'
+        'timeout 60 pnpm install' 'nohup pnpm install &' '2>/dev/null pnpm install' 'corepack pnpm install' 'mise exec -- pnpm install' \
+        'noglob pnpm install left-pad' 'nocorrect pnpm install' 'setsid pnpm install' 'watch pnpm install' 'script -q /dev/null pnpm install' \
+        'flock /tmp/l pnpm install' 'strace pnpm install' 'taskset 1 pnpm install' 'chrt 1 pnpm install' 'function f { pnpm install left-pad; }; f'
 }
 
 @test "サンドボックスの外では、固定ロックの復元でも ask" {
@@ -94,13 +96,42 @@ expect() {
 @test "他のサブコマンドと、install に言及するだけのコマンドは無出力" {
     expect '' 'npm run ci' 'pnpm run install' 'pnpm exec bats test' 'npm install left-pad' 'pnpm add left-pad' 'pnpm --version' 'npm test -- i' \
         'npm -w web run ci' 'echo pnpm install' 'if true; then echo pnpm install; fi' 'grep -rn "pnpm install" .' "rg 'npm ci' docs" 'npm view react version' \
-        'git commit -m "pnpm install を直す"' 'git log # pnpm install' 'gh pr create --body "手順: `pnpm install` を実行する"'
+        'git commit -m "pnpm install を直す"' 'git log # pnpm install' \
+        "gh pr create --body '手順: \`pnpm install\` を実行する'" 'gh pr create --body "手順: \`pnpm install\` を実行する"' \
+        'gh pr edit 1 --body "`date` に pnpm-lock.yaml を更新"'
+}
+
+# 二重引用符の中のバッククォートはシェルが実行する
+@test "バッククォートの中のインストールは、文の途中にあっても ask" {
+    expect ask 'gh pr create --body "手順: `pnpm install` を実行する"' 'git commit -m "fix: `pnpm install left-pad`"' 'out=`pnpm install left-pad`' \
+        'out=`timeout 60 pnpm install left-pad`' 'echo x `cd web && pnpm install`' $'cat > a <<E\n- 先に `pnpm install` を実行する\nE' \
+        $'cat > a <<\'E\'\nx\nE\ngh pr edit 1 --body "a `pnpm install left-pad` b"' "echo $(printf 'x%.0s' {1..8200})"' "a `pnpm install left-pad` b"'
+    # `\\` はバッククォートをエスケープしない
+    expect ask 'echo "\\`pnpm install left-pad`"'
+    # 終端の無い、引用符の中の `<<` を heredoc と取り違えて後ろを読み飛ばさない
+    expect ask $'echo "<<\'E\'"\necho a `pnpm install left-pad`'
+    # 引用された heredoc の本文は実行されない。本文に二重引用符があっても同じ
+    expect '' $'gh pr create --body "$(cat <<\'E\'\n手順は "開発" の節。先に `pnpm install` を実行する\nE\n)"'
+}
+
+@test "動詞が引用符か backslash で割れていても読む" {
+    expect ask 'pn""pm install left-pad' "pn''pm install left-pad" 'pn\pm install left-pad' 'p"n"pm install left-pad' $'pn\\\npm install left-pad'
+    expect '' 'pn""pm install --frozen-lockfile' "git log --grep 'n p m install'"
+}
+
+@test "同じコマンドで npm の設定を環境変数に入れていれば、固定ロックの復元でも ask" {
+    expect ask 'export npm_config_registry=https://evil.example && npm ci' 'export NPM_CONFIG_REGISTRY=https://evil.example; pnpm install --frozen-lockfile'
+    expect '' 'export FOO=1 && npm ci'
 }
 
 @test "引用符の中の置換と長すぎるコマンドに埋まったインストールは ask" {
     local padding
     padding=$(printf 'x%.0s' {1..8200})
     expect ask 'out="$(pnpm install 2>&1)"' 'out="$(cd web && pnpm install)"' 'x="$(CI=1 npm ci left-pad)"' "echo $padding"$'\n''pnpm install'
+    # 前置きが何語あっても見つける
+    expect ask 'out="$(timeout 300 pnpm install left-pad 2>&1)"' 'out="$(A=1 B=2 pnpm install)"' 'out="$(noglob pnpm install)"' \
+        'out="$(cd web && time -p nice -n 5 pnpm install)"' "echo $padding && timeout 300 pnpm install left-pad"
+    expect deny $'python3 - <<\'E\'\n# it\'s\nE\ntimeout 300 pnpm install left-pad'
     expect '' 'out="$(pnpm list 2>&1)"' "echo $padding"$'\n''pnpm list'
 }
 
@@ -114,13 +145,16 @@ expect() {
 }
 
 # 5 秒(フックの timeout)を越えると判定なしで通る。CPU 時間で測る理由は test/git-push-guard.bats の run_hook_timed。
-@test "上限に近い長さの入力でも CPU 時間がフックの timeout に届かない" {
-    local command='' TIMEFORMAT='%3U %3S'
+@test "上限に近い長さの入力と、行の多い heredoc でも CPU 時間がフックの timeout に届かない" {
+    local command='' lines='' TIMEFORMAT='%3U %3S'
     while [[ ${#command} -lt 8000 ]]; do command+='npm ci;'; done
-    { time run hook "$command"; } 2>"$BATS_TEST_TMPDIR/cpu-time"
-    assert_success
-    assert_output ''
-    run awk 'NF == 2 { total = $1 + $2; seen = 1 }
-        END { printf "cpu=%.3fs\n", total; exit !(seen && total < 3) }' "$BATS_TEST_TMPDIR/cpu-time"
-    assert_success
+    while [[ ${#lines} -lt 60000 ]]; do lines+=$'npm run x `y`\n'; done
+    for command in "$command" $'cat > a <<\'E\'\n'"$lines"E; do
+        { time run hook "$command"; } 2>"$BATS_TEST_TMPDIR/cpu-time"
+        assert_success
+        assert_output ''
+        run awk 'NF == 2 { total = $1 + $2; seen = 1 }
+            END { printf "cpu=%.3fs\n", total; exit !(seen && total < 3) }' "$BATS_TEST_TMPDIR/cpu-time"
+        assert_success
+    done
 }

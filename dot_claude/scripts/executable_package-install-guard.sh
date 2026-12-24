@@ -21,7 +21,7 @@
 #
 # フックが未配置・クラッシュのときは、permissions.allow の `Bash(npm:*)` / `Bash(pnpm:*)` に当たってそのまま通る。
 # 残存(受容): ロックファイル自体を書き換えた後の復元、`bash -c "pnpm install"` の内側、`$PM install` や
-# `pnpm $SUB` のように名前かサブコマンドを変数で運ぶ綴り、前の呼び出しで export した npm_config_*。
+# `pnpm $SUB` のように名前かサブコマンドを変数で運ぶ綴り、起動時の環境や読み込んだファイルが設定した npm_config_*。
 #
 # classify_segment は shell_reader_each_segment が名前で間接的に呼ぶ。
 # 新しい shellcheck は SC2329、CI の ubuntu に入っている古い版は同じ指摘を SC2317 で出すので両方を抑制する。
@@ -32,13 +32,15 @@ set -euo pipefail
 # 手順と理由は module のヘッダ。動詞を含まない入力は module を読まずに終わる。
 COMMAND_GUARD_STDIN_FAILED=0
 COMMAND_GUARD_STDIN=$(cat) || COMMAND_GUARD_STDIN_FAILED=1
-# 動詞は自前の部分の照合と command_guard_start の --verb で共有する(ずれると動詞を含む入力が module に届かない)。
-# `pnpm` も含む。
-COMMAND_GUARD_VERB='*npm*'
-# JSON は文字を \uXXXX でも書けるので、`\u` を含む入力も module に渡す(module が jq で取り出す COMMAND の照合より狭くしない)。
-# shellcheck disable=SC2053 # 動詞は glob として照合する
-[[ $COMMAND_GUARD_STDIN_FAILED -eq 1 || "$COMMAND_GUARD_STDIN" == $COMMAND_GUARD_VERB ||
-    "$COMMAND_GUARD_STDIN" == *\\u* ]] || exit 0
+# 動詞。`pnpm` も含む。`pn""pm` / `pn\pm` も Claude Code が pnpm として allow に当てるので、文字の間に引用符・backslash・
+# 行継続が挟まった形も含める(`n` は、JSON の中で行継続の改行が `\n` になるため)。glob の `*` を重ねると長い入力で
+# 二乗になるので ERE で照合する。`*npm*` を先に見るのは、不正な UTF-8 で ERE の照合が失敗しても普通の綴りを落とさないため。
+SPLIT_VERB_RE=$'n["\'\\\\n\n]*p["\'\\\\n\n]*m'
+mentions_npm() {
+    [[ "$1" == *npm* || "$1" =~ $SPLIT_VERB_RE ]]
+}
+# JSON は文字を \uXXXX でも書けるので、`\u` を含む入力も module に渡す。
+[[ $COMMAND_GUARD_STDIN_FAILED -eq 1 || "$COMMAND_GUARD_STDIN" == *\\u* ]] || mentions_npm "$COMMAND_GUARD_STDIN" || exit 0
 command_guard_dir=${BASH_SOURCE[0]%/*}
 [[ "$command_guard_dir" != "${BASH_SOURCE[0]}" ]] || command_guard_dir=.
 # shellcheck source-path=SCRIPTDIR source=lib/command-guard.bash
@@ -48,9 +50,12 @@ if [[ ! -r "$command_guard_dir/lib/command-guard.bash" ]] || ! "$BASH" -n "$comm
     exit 0
 fi
 
-command_guard_start --name package-install-guard --verb "$COMMAND_GUARD_VERB" --on-unreadable ask \
+# 動詞は mentions_npm が照合するので、module の照合(glob)には何でも通す。
+command_guard_start --name package-install-guard --verb '*' --on-unreadable ask \
     --lib shell-reader.bash \
     --require 'command_guard_isolation_enforced shell_reader_read shell_reader_each_segment shell_reader_token_has_mark shell_reader_segment_follows shell_reader_command_word shell_reader_text_floor_matches'
+# stdin の動詞が cwd などにあっただけなら、読むものは無い。
+mentions_npm "$COMMAND" || exit 0
 
 # --- 語彙 --------------------------------------------------------------------
 # サブコマンド。token の判定と字面の床(INSTALL_TEXT_RE)の両方がここから引く。
@@ -64,10 +69,20 @@ PLAIN_LEAD_RE='^(if|then|elif|else|while|until|do|!|time|timeout|nohup|[0-9]+[sm
 KEYWORD_OR_ASSIGNMENT_RE='^(if|then|elif|else|fi|while|until|do|done|!|[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=.*)$'
 # 字面の床。行の中でコマンドの位置にある install だけを見る。散文の「`pnpm install` を実行する」を拾わないよう、
 # バッククォートはコマンドの位置に数えない。
-INSTALL_TEXT_RE='(^|[;&|(])[[:space:]]*(([a-z]+|![[:space:]]|[0-9]+[smhd]?|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)[[:space:]]+)?'
-INSTALL_TEXT_RE+='([^[:space:]]*/)?(npm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$LOCKED_SUBCOMMANDS"')'
-INSTALL_TEXT_RE+='|pnpm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$LOCKED_SUBCOMMANDS|$PNPM_INSTALL_SUBCOMMANDS"'))'
-INSTALL_TEXT_RE+='([[:space:];&|)]|$)'
+# install の手前に並びうる語(何語でも)。reader の前置詞の表の語・キーワード・代入・`timeout 300` の数字・`flock <パス>`。
+LEAD_WORDS_RE='((if|then|elif|else|while|until|do|!|[{]|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|[0-9]+([.][0-9]+)?[smhd]?|/[^[:space:]]+'
+LEAD_WORDS_RE+='|([^[:space:]]*/)?(time|nohup|command|builtin|eval|env|exec|sudo|doas|nice|timeout|xargs|parallel|stdbuf|ionice|caffeinate'
+LEAD_WORDS_RE+='|noglob|nocorrect|setsid|watch|script|flock|strace|taskset|chrt|corepack|mise|x)'
+LEAD_WORDS_RE+='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*)[[:space:]]+)*'
+INSTALL_WORDS_RE='([^[:space:]]*/)?(npm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$LOCKED_SUBCOMMANDS"')'
+INSTALL_WORDS_RE+='|pnpm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+('"$LOCKED_SUBCOMMANDS|$PNPM_INSTALL_SUBCOMMANDS"'))'
+INSTALL_WORDS_RE+='([[:space:];&|)`]|$)'
+INSTALL_TEXT_RE="(^|[;&|(])[[:space:]]*([a-z]+[[:space:]]+)?${LEAD_WORDS_RE}${INSTALL_WORDS_RE}"
+# INSTALL_TEXT_RE に一致する行が必ず一致する安い正規表現。床は行ごとに正規表現をコンパイルするので、先に当てないと
+# 行の多い heredoc で timeout を越える。
+NPM_WORD_RE='npm[[:space:]](.*[[:space:]])?[ci]'
+# 実行されるバッククォートの直後の install。`\` でエスケープしたものは文字。
+BACKTICK_INSTALL_RE="(^|[^\\])\`[[:space:]]*${LEAD_WORDS_RE}${INSTALL_WORDS_RE}"
 
 NEEDS_ASK=0
 # ask の理由のどれかが最初の heredoc 演算子より前にあるか。後ろにしか無ければ、本文か実際のコマンドかを
@@ -96,7 +111,8 @@ classify_segment() {
     # 別の launcher(`corepack pnpm`・`mise exec -- pnpm`)が前にあるときだけ、その後ろも探す。
     # 任意の引数を探すと `echo pnpm install` のような散文まで拾う。
     name=${SHELL_READER_COMMAND_NAME%\`}
-    case "${name##*/}" in corepack | mise) search=1 ;; esac
+    # `function f { pnpm install; }` は reader が `{` で segment を分けないので、本体が同じ segment の後ろに来る。
+    case "${name##*/}" in corepack | mise | function) search=1 ;; esac
     shell_reader_token_has_mark "$index" operator && search=1
     [[ $index -gt 0 ]] && ! [[ "${tokens[$((index - 1))]#\`}" =~ $KEYWORD_OR_ASSIGNMENT_RE ]] && search=1
     position=$index
@@ -167,6 +183,8 @@ classify_segment() {
     [[ "$subcommand" =~ ^($LOCKED_SUBCOMMANDS)$ ]] && frozen=1
     # 番兵の byte とプロセス置換があると、後ろの引数が別の segment に見える。
     [[ $SHELL_READER_SEP_IN_INPUT -eq 1 || $SHELL_READER_PROCESS_SUBSTITUTION -eq 1 ]] && readable=0
+    # 同じコマンドの中の `export npm_config_registry=…` は、手前の代入と同じく取得元を変える。
+    [[ "$COMMAND" == *[Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_* ]] && readable=0
     if [[ $frozen -eq 0 || $readable -eq 0 ]] || ! command_guard_isolation_enforced; then
         need_ask
     fi
@@ -177,9 +195,77 @@ shell_reader_read "$COMMAND"
 shell_reader_each_segment classify_segment
 
 # reader が読み切れない部分(引用符の中の置換、heredoc に飲み込まれた行、長さ超過のコマンド全体)。
-if [[ $ASK_OUTSIDE_HEREDOC -eq 0 ]] && shell_reader_text_floor_matches "$INSTALL_TEXT_RE"; then
+if [[ $ASK_OUTSIDE_HEREDOC -eq 0 ]] && shell_reader_text_floor_matches "$NPM_WORD_RE" "$INSTALL_TEXT_RE"; then
     NEEDS_ASK=1
-    if shell_reader_text_floor_matches --before-heredoc "$INSTALL_TEXT_RE"; then
+    if shell_reader_text_floor_matches --before-heredoc "$NPM_WORD_RE" "$INSTALL_TEXT_RE"; then
+        ASK_OUTSIDE_HEREDOC=1
+    fi
+fi
+
+# 文の途中のバッククォート(`gh pr edit --body "… `pnpm install x` …"`)。シェルは実行するが、segment の判定はコマンドの語しか
+# 見ず、字面の床はバッククォートをコマンドの位置に数えない。引用された heredoc の本文(PR 本文の Markdown)は
+# 実行されないので、取り除いて読み直す。残りは heredoc の本文でも展開で実行されるので、書き直しの deny ではなく ask にする。
+# reader の global を書き換えるので、ほかの判定がすべて終わった後に置く。
+
+# COMMAND から、区切りの語を引用した heredoc の本文を除いて出す。終端の行が無ければ heredoc とみなさない。
+without_quoted_heredoc_bodies() {
+    printf '%s\n' "$COMMAND" | awk '
+        # 終端になりうる最後の行番号。終端の無い heredoc のたびに残りを走査すると二乗になる。
+        { line[NR] = $0; last[$0] = NR; bare = $0; if (sub(/^\t+/, "", bare)) last[bare] = NR }
+        END {
+            for (i = 1; i <= NR; i++) {
+                print line[i]
+                rest = line[i]
+                gsub(/<<</, " ", rest)
+                while (match(rest, /<<-?[ \t]*("[^"]+"|\047[^\047]+\047|\\[A-Za-z0-9_]+)/)) {
+                    word = substr(rest, RSTART, RLENGTH)
+                    rest = substr(rest, RSTART + RLENGTH)
+                    tabs = (word ~ /^<<-/)
+                    sub(/^<<-?[ \t]*/, "", word)
+                    gsub(/["\047\\]/, "", word)
+                    for (j = i + 1; j <= last[word]; j++) {
+                        candidate = line[j]
+                        if (tabs) sub(/^\t+/, "", candidate)
+                        if (candidate == word) { i = j; break }
+                    }
+                }
+            }
+        }'
+}
+
+# shell_reader_each_segment の callback。実行されうるバッククォートを残した segment の文字列を BACKTICK_TEXT に足す。
+BACKTICK_TEXT=''
+collect_backtick_text() {
+    local tokens=("$@") index=0 token
+    set --
+    while [[ $index -lt ${#tokens[@]} ]]; do
+        token=${tokens[$index]}
+        # 単引用符の中か `\` の後ろのバッククォートは文字。
+        [[ "$token" != *\`* ]] || shell_reader_token_has_mark "$index" expansion || token=''
+        BACKTICK_TEXT+="$token "
+        index=$((index + 1))
+    done
+    BACKTICK_TEXT+=$'\n'
+}
+
+if [[ "$COMMAND" == *\`* && ($NEEDS_ASK -eq 0 || $ASK_OUTSIDE_HEREDOC -eq 0) ]]; then
+    EXECUTED_TEXT=$COMMAND
+    if [[ "$COMMAND" == *'<<'* ]]; then
+        EXECUTED_TEXT=$(without_quoted_heredoc_bodies) || EXECUTED_TEXT=$COMMAND
+        shell_reader_read "$EXECUTED_TEXT"
+    fi
+    if [[ $SHELL_READER_TOO_LONG -eq 1 ]]; then
+        BACKTICK_TEXT=$EXECUTED_TEXT
+    else
+        shell_reader_each_segment collect_backtick_text
+    fi
+    # reader は二重引用符の中の `\\` を `\` 1 つにするので、`\\` の後ろの(実行される)バッククォートがエスケープに見える。
+    # その並びがあれば backslash も落とし、どのバッククォートも実行されるとみなす。
+    QUOTE_CHARACTERS="\"'"
+    [[ "$EXECUTED_TEXT" != *'\\`'* ]] || QUOTE_CHARACTERS+="\\\\"
+    BACKTICK_TEXT=$(printf '%s' "$BACKTICK_TEXT" | tr -d "$QUOTE_CHARACTERS") || need_ask
+    if [[ "$BACKTICK_TEXT" =~ $BACKTICK_INSTALL_RE ]]; then
+        NEEDS_ASK=1
         ASK_OUTSIDE_HEREDOC=1
     fi
 fi

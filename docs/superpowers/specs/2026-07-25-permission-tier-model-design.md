@@ -321,7 +321,8 @@ The correct label is **hook-enforced**, a third category alongside the rule-enfo
 ## Addendum 2026-12-24: `git rebase` を Tier 0 にして ask から外す
 
 - 上の表は「履歴の書き換え」を理由に Tier 3 としていたが、rebase が書き換えるのはローカルのブランチだけで、`git merge` を
-  Tier 0 とした理由がそのまま当てはまる。未コミットの変更があれば始まらず、元のコミットは reflog と `ORIG_HEAD` から戻せる。
+  Tier 0 とした理由がそのまま当てはまる。未コミットの変更は `rebase.autoStash` で退避され、
+  戻すときに競合しても stash に残る。元のコミットは reflog と `ORIG_HEAD` から戻せる。
   書き換えた履歴を公開するには force push が要り、それは git-push-guard が `deny` する。
 - 30 日分の対話セッションで rebase の確認は 17 件あり、拒否は 0 件だった。
 - allow には足さない。`--exec` が任意のコマンドを走らせうるので、auto mode の classifier に任せる。
