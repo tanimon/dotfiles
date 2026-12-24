@@ -10,7 +10,7 @@
 1. **`apm.yml`の`dependencies.apm`はgit直指定の文字列形式(`owner/repo#ref`)のみを使う。** `name`/`marketplace`のオブジェクト形式や`owner/repo/plugins/name`形式は実機検証でエラーになった。またAPM独自のマーケットプレイス登録(`~/.apm/marketplaces.json`)は宣言的に管理されておらず新規マシンで解決に失敗するため、マーケットプレイス参照そのものを避ける。
 2. **自動化スクリプトは`run_onchange_after_apm-install.sh.tmpl`ではなく`run_after_apm-install.sh.tmpl`とし、`apm.yml`のハッシュに関わらず毎回のapplyで無条件実行する。** `apm install`はSkillプラグインのフックを`~/.claude/settings.json`に直接書き込むが、同ファイルは`settings.json.tmpl`がchezmoiで完全管理しているため、ハッシュ変化時にしか再実行されないスクリプトでは、次のapplyでフックが静かに消えたまま復活しない。
 
-詳細は `docs/superpowers/plans/2026-08-02-apm-skill-mcp-management.md` のTask 6以降と、リポジトリのgit履歴(コミット `166c1f7`, `01dfb84` 等)を参照。
+詳細はリポジトリのgit履歴(コミット `166c1f7`, `01dfb84` 等)を参照。
 
 ## Context
 
