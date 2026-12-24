@@ -91,4 +91,3 @@ chezmoi の `--source` に、リポジトリそのものではなく、作業ツ
 
 - `scripts/chezmoi-source-snapshot.sh`、`scripts/chezmoi-render.bash`(描画の module)、`test/helpers/render.bash`(その bats 用の adapter)
 - [workflow-issues/verification-through-the-wrong-resolution-path.md](../workflow-issues/verification-through-the-wrong-resolution-path.md)(`--source` を渡さないと別の source を見る、という逆向きの落とし穴)
-- [chezmoi-source-snapshot-tar-pipe-write-error.md](chezmoi-source-snapshot-tar-pipe-write-error.md)(写しを並行して作るときに、写しの作成そのものが失敗した件)

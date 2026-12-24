@@ -42,4 +42,3 @@ Rules for managing external dependencies in `.chezmoiexternal.toml` with Renovat
 ## Related
 
 - `renovate.json` — Renovate configuration with regex custom manager
-- `docs/solutions/integration-issues/chezmoi-external-script-repo-with-renovate-sha-pinning.md` — Detailed solution record

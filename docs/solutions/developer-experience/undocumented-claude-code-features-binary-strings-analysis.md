@@ -215,7 +215,7 @@ strings -a "$BIN" | grep -oE ".{150}advisorModel.{250}" | sort -u | head
 - `env` セクション: `"CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL": "1"` — ロールアウトフラグ依存を外し、マシン間で挙動を固定するため
 - トップレベル: `"advisorModel": "opus"` — 既存の `"model": "sonnet"` と対にする。これはダイアログ自身が推奨として提示している組み合わせであり、同時に `aZu` の `executor rank <= advisor rank` を満たす自明な選び方でもある
 
-検証は 2 段構えで行った。`make check-templates` は PASS したが、**それだけでは足りない** — このターゲットはテンプレートが render できることしか見ておらず、出力が妥当な JSON かも、意図した内容が入ったかも検査しない（[check-templates renders only, it does not validate JSON](../integration-issues/check-templates-render-only-no-json-validation.md)）。実際の担保は render して `jq` に通すこちら側にある:
+検証は 2 段構えで行った。`make check-templates` は PASS したが、**それだけでは足りない** — このターゲットはテンプレートが render できることしか見ておらず、出力が妥当な JSON かも、意図した内容が入ったかも検査しない。実際の担保は render して `jq` に通すこちら側にある:
 
 ```sh
 tmpconfig=$(mktemp "${TMPDIR:-/tmp}/cc-test-XXXXXX.toml")
@@ -240,7 +240,7 @@ rm -f "$tmpconfig"
 
 `/advisor` ダイアログは `_i("userSettings",{advisorModel:...})` で `~/.claude/settings.json` を直接書き換えるが、そのファイルは `dot_claude/settings.json.tmpl` が全面所有している。したがって **`/advisor` で設定した内容は次の `chezmoi apply` で無言のうちに消える**。
 
-これ自体は新しい発見ではなく、この repo で記録される 3 例目である — [chezmoi full-template drift](../integration-issues/chezmoi-full-template-drift.md) が `/config` について、`CLAUDE.md` の Known Pitfalls が nono パックの `enabledPlugins` について、同じ形を既に述べている。`/advisor` はその新しい書き手にすぎない。一般形として押さえるべきは「`~/.claude/settings.json` に書き込むアプリ内の書き手は複数あり、そのどれもが apply で消える」であり、恒久的な設定は必ず tmpl 側に書く。`/advisor` はセッション内の一時的な切り替えとしてのみ使う。
+これ自体は新しい発見ではなく、この repo で記録される 3 例目である — chezmoi full-template drift が `/config` について、`CLAUDE.md` の Known Pitfalls が nono パックの `enabledPlugins` について、同じ形を既に述べている。`/advisor` はその新しい書き手にすぎない。一般形として押さえるべきは「`~/.claude/settings.json` に書き込むアプリ内の書き手は複数あり、そのどれもが apply で消える」であり、恒久的な設定は必ず tmpl 側に書く。`/advisor` はセッション内の一時的な切り替えとしてのみ使う。
 
 ## Verification Notes
 
@@ -253,8 +253,6 @@ rm -f "$tmpconfig"
 ## Related
 
 - [Claude Code `Notification` / `StopFailure` hook contract](../integration-issues/claude-code-notification-hook-contract-2026-07-25.md) — 同じバイナリ・同じバージョン（2.1.220）を静的に読んで未文書の契約を確定させた先行事例。結論は残っているが手順は残っていない。本ドキュメントはその手順側の補完にあたる。
-- [check-templates renders only, it does not validate JSON](../integration-issues/check-templates-render-only-no-json-validation.md) — JSON 形状の `.tmpl` を編集した後に render-then-`jq` を回す必要がある理由。本ドキュメントの検証手順はここに従っている。
 - [A verification that resolves a different path than the artifact under test passes vacuously](../workflow-issues/verification-through-the-wrong-resolution-path.md) — `--source "$(pwd)"` が要る理由と、「緑だが何も見ていないチェック」の一般形。
-- [chezmoi full-template drift](../integration-issues/chezmoi-full-template-drift.md) — 全面所有された `.tmpl` に対して、デプロイ先を書き換える側の変更が失われる話。`/advisor` はその 3 例目の書き手。
 - [Harness silent failures](../integration-issues/harness-silent-failures-scheduled-workflows-and-plugin-rename.md) — 設定キーが現実と一致しなくなり、エラーなしで機能が止まる失敗の族。advisor のペアリング制約違反も同じ形で黙って無効になる。
 - `CLAUDE.md` Known Pitfalls の `enabledPlugins` の項 — 外部ツールが `~/.claude/settings.json` に書き、chezmoi が消す、という同型の失敗。

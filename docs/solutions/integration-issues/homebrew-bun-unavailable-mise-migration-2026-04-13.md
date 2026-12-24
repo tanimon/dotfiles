@@ -58,7 +58,6 @@ prek = "latest"
 
 Additional fixes applied:
 - Updated gstack setup script warning to include remediation hint: "Run 'mise install && chezmoi apply' to enable"
-- Updated solution doc Pattern 3 (`chezmoi-external-skill-collection-patterns-2026-04-13.md`) to direct JS build dependencies to mise instead of Brewfile
 
 **Decision rule:** JS runtimes and toolchains (node, pnpm, bun) go in mise. macOS system tools not managed by a version manager go in `darwin/Brewfile`.
 
@@ -76,4 +75,3 @@ mise has first-class bun support via its built-in `core:bun` backend. The shim a
 
 - PR #162: introduced gstack skills with the broken `brew "bun"` entry
 - `docs/solutions/integration-issues/node-pnpm-version-sync-mise-ci-2026-03-29.md`: established the pattern for mise-managed JS tools
-- `docs/solutions/integration-issues/chezmoi-external-skill-collection-patterns-2026-04-13.md`: Pattern 3 updated to reflect mise for JS build deps
